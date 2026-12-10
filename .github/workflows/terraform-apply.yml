@@ -49,6 +49,11 @@ jobs:
       TF_IN_AUTOMATION: "true"
       TF_VAR_linode_token: ${{ secrets.LINODE_TOKEN }}
       TF_VAR_ssh_public_key: ${{ vars.SSH_PUBLIC_KEY }}
+      TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_access_github_idp_id: ${{ vars.ACCESS_GITHUB_IDP_ID }}
+      TF_VAR_access_allowed_email: ${{ secrets.ACCESS_ALLOWED_EMAIL }}
       TF_VAR_keep_until: ${{ inputs.keep_until }}
     steps:
       - name: Checkout repository
@@ -75,7 +80,7 @@ jobs:
       - name: Apply
         run: terraform apply -input=false -no-color tfplan
 
-      # The server IP is a sensitive output: this repository is public, so it never appears in logs or the summary.
+      # No IP anywhere: the server is reached only by host name through Cloudflare Tunnel.
       - name: Result
         id: result
         env:
@@ -84,6 +89,7 @@ jobs:
         run: |
           label="$(terraform output -raw server_label)"
           server_id="$(terraform output -raw server_id)"
+          ssh_host="$(terraform output -raw ssh_hostname)"
           echo "server_label=$label" >> "$GITHUB_OUTPUT"
           {
             echo "### Platform server is up"
@@ -91,8 +97,8 @@ jobs:
             echo "| | |"
             echo "|---|---|"
             echo "| Server | \`$label\` (Linode ID $server_id) |"
-            echo "| IP address | not shown (public repo): Linode Cloud Manager → Linodes |"
-            echo "| Firewall | inbound SSH only; outbound allow-list |"
+            echo "| SSH | \`$ssh_host\` (through Cloudflare Tunnel, GitHub login) |"
+            echo "| Firewall | no inbound ports; outbound allow-list |"
             echo "| Skip nightly destroy | ${KEEP_UNTIL:-no} |"
             echo "| Terraform | $TF_VERSION |"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -59,6 +59,7 @@ resource "linode_instance" "devops_server" {
       ssh_public_key      = var.ssh_public_key
       tunnel_token        = data.cloudflare_zero_trust_tunnel_cloudflared_token.server.token
       cloudflared_version = local.versions.cloudflared.version
+      install_script_b64  = filebase64("${path.module}/../scripts/install-cloudflared.sh")
     }))
   }
 }

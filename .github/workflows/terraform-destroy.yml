@@ -32,6 +32,11 @@ jobs:
       TF_IN_AUTOMATION: "true"
       TF_VAR_linode_token: ${{ secrets.LINODE_TOKEN }}
       TF_VAR_ssh_public_key: ${{ vars.SSH_PUBLIC_KEY }}
+      TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_access_github_idp_id: ${{ vars.ACCESS_GITHUB_IDP_ID }}
+      TF_VAR_access_allowed_email: ${{ secrets.ACCESS_ALLOWED_EMAIL }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

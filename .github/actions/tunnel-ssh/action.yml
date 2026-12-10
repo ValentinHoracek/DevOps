@@ -1,0 +1,67 @@
+name: SSH through Cloudflare Tunnel
+description: >
+  Prepares SSH to the platform server through Cloudflare Tunnel and Access, with the service token
+  Terraform created at "up". Reads it from the Terraform state, so the calling job needs the ARM_* env
+  and id-token write. Needs the repository checked out.
+
+inputs:
+  terraform-version:
+    description: Terraform CLI version
+    required: true
+  cloudflared-version:
+    description: cloudflared version (GitHub release tag)
+    required: true
+  ssh-private-key:
+    description: Private SSH key of user devops
+    required: true
+
+outputs:
+  host:
+    description: SSH host name, ready to use with plain `ssh <host>`
+    value: ${{ steps.config.outputs.host }}
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      with:
+        terraform_version: ${{ inputs.terraform-version }}
+        terraform_wrapper: false
+
+    - name: Install cloudflared
+      shell: bash
+      env:
+        CLOUDFLARED_VERSION: ${{ inputs.cloudflared-version }}
+        GITHUB_TOKEN: ${{ github.token }}
+      run: sudo --preserve-env=GITHUB_TOKEN bash "${GITHUB_WORKSPACE}/scripts/install-cloudflared.sh" "$CLOUDFLARED_VERSION"
+
+    - name: SSH config
+      id: config
+      shell: bash
+      working-directory: Terraform
+      env:
+        SSH_PRIVATE_KEY: ${{ inputs.ssh-private-key }}
+      run: |
+        set -euo pipefail
+        terraform init -input=false -no-color > /dev/null
+        host="$(terraform output -raw ssh_hostname)"
+        client_id="$(terraform output -raw access_client_id)"
+        client_secret="$(terraform output -raw access_client_secret)"
+        echo "::add-mask::${client_id}"
+        echo "::add-mask::${client_secret}"
+
+        install -d -m 700 ~/.ssh
+        printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/platform
+        chmod 600 ~/.ssh/platform
+        {
+          echo "Host ${host}"
+          echo "  User devops"
+          echo "  IdentityFile ~/.ssh/platform"
+          echo "  IdentitiesOnly yes"
+          echo "  StrictHostKeyChecking accept-new"
+          echo "  ConnectTimeout 20"
+          echo "  ProxyCommand cloudflared access ssh --hostname %h --id ${client_id} --secret ${client_secret}"
+        } >> ~/.ssh/config
+        chmod 600 ~/.ssh/config
+        echo "host=${host}" >> "$GITHUB_OUTPUT"

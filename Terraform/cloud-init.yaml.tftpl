@@ -12,23 +12,12 @@ users:
       - ${ssh_public_key}
 
 write_files:
+  # Same script as scripts/install-cloudflared.sh in the repository
   - path: /usr/local/sbin/install-cloudflared.sh
     permissions: "0700"
-    content: |
-      #!/bin/bash
-      # Installs the pinned cloudflared version from its GitHub release and checks the SHA-256
-      # published in that release's notes. Stops on any mismatch.
-      set -euo pipefail
-      version="${cloudflared_version}"
-      file="cloudflared-linux-amd64.deb"
-      cd "$(mktemp -d)"
-      curl -fsSL --retry 5 -o "$file" "https://github.com/cloudflare/cloudflared/releases/download/$${version}/$${file}"
-      sha="$(curl -fsSL --retry 5 "https://api.github.com/repos/cloudflare/cloudflared/releases/tags/$${version}" \
-        | grep -oE "$${file}: [0-9a-f]{64}" | head -n1 | cut -d' ' -f2)"
-      if [ -z "$sha" ]; then echo "No SHA-256 for $file in release $version" >&2; exit 1; fi
-      echo "$sha  $file" | sha256sum -c -
-      dpkg -i "$file"
+    encoding: b64
+    content: ${install_script_b64}
 
 runcmd:
-  - /usr/local/sbin/install-cloudflared.sh
+  - /usr/local/sbin/install-cloudflared.sh ${cloudflared_version}
   - cloudflared service install ${tunnel_token}
