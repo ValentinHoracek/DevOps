@@ -1,6 +1,7 @@
 output "server_ip" {
-  description = "Public IPv4 address of the lab server"
+  description = "Public IPv4 address of the lab server (sensitive: the repository and its run logs are public)"
   value       = one(linode_instance.devops_server.ipv4)
+  sensitive   = true
 }
 
 output "server_id" {

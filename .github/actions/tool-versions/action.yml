@@ -14,6 +14,12 @@ outputs:
   actionlint:
     description: actionlint version (without "v")
     value: ${{ steps.read.outputs.actionlint }}
+  ansible_core:
+    description: ansible-core version
+    value: ${{ steps.read.outputs.ansible_core }}
+  ansible_lint:
+    description: ansible-lint version
+    value: ${{ steps.read.outputs.ansible_lint }}
 
 runs:
   using: composite
@@ -23,7 +29,7 @@ runs:
       run: |
         set -euo pipefail
         file="${GITHUB_WORKSPACE}/versions.json"
-        for tool in terraform tflint checkov actionlint; do
+        for tool in terraform tflint checkov actionlint ansible_core ansible_lint; do
           version="$(jq -r --arg t "$tool" '.[$t].version // empty' "$file")"
           if [[ -z "$version" ]]; then
             echo "::error file=versions.json::No version for '$tool'"

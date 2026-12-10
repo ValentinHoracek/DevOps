@@ -1,8 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Renovate updates the tool versions in versions.json (Terraform CLI, TFLint, Checkov, actionlint). GitHub Actions and Terraform providers stay with Dependabot (.github/dependabot.yml).",
-  "extends": ["config:recommended"],
-  "enabledManagers": ["custom.regex"],
+  "description": "Renovate keeps all dependencies up to date: tool versions in versions.json, Terraform providers (with .terraform.lock.hcl) and GitHub Actions (pinned to commit SHAs). Its PRs come from branches in this repo, so they get the read-only Terraform plan.",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "enabledManagers": ["custom.regex", "terraform", "github-actions"],
   "customManagers": [
     {
       "customType": "regex",
@@ -12,6 +12,18 @@
         "\"version\":\\s*\"(?<currentValue>[^\"]+)\",\\s*\"datasource\":\\s*\"(?<datasource>[^\"]+)\",\\s*\"depName\":\\s*\"(?<depName>[^\"]+)\""
       ],
       "extractVersionTemplate": "^v?(?<version>.*)$"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "One PR per week for all GitHub Actions",
+      "matchManagers": ["github-actions"],
+      "groupName": "github-actions"
+    },
+    {
+      "description": "One PR per week for all Terraform providers",
+      "matchManagers": ["terraform"],
+      "groupName": "terraform-providers"
     }
   ],
   "minimumReleaseAge": "3 days",
