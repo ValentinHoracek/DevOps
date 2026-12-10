@@ -12,3 +12,6 @@
 *.tfstate.*
 .terraform/
 .crash
+
+# Local planning notes (plans and skills output)
+docs/

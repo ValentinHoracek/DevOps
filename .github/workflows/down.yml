@@ -1,0 +1,91 @@
+name: down
+
+# Destroys the lab.
+#   - Manual run: destroys at once (ignores the skip-tonight tag).
+#   - Nightly: every hour 00:00-04:00 UTC. The gate destroys only inside 02:00-05:59 Prague time
+#     (winter and summer time) and only if the server has no skip tag for tonight.
+#     Several runs per night, so one run dropped from the queue cannot leave a server running.
+#   - Watchdog: daily at 11:00 UTC. Fails (GitHub emails you) if a server missed its nightly destroy.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: What to run
+        type: choice
+        options:
+          - destroy
+          - simulate-nightly
+          - simulate-watchdog
+        default: destroy
+      simulate_time:
+        description: For simulate modes only - Prague local time, e.g. 2026-12-11T02:30 (empty = now)
+        type: string
+        default: ""
+  schedule:
+    - cron: "0 0-4 * * *"
+    - cron: "0 11 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Nightly gate
+    if: github.event.schedule == '0 0-4 * * *' || inputs.mode == 'simulate-nightly'
+    runs-on: ubuntu-latest
+    # Read-only Linode token is enough to look at the server.
+    environment: lab-plan
+    outputs:
+      decision: ${{ steps.gate.outputs.decision }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Decide
+        id: gate
+        env:
+          LINODE_TOKEN: ${{ secrets.LINODE_TOKEN }}
+          NOW: ${{ inputs.simulate_time }}
+        run: |
+          decision="$(bash scripts/nightly-gate.sh)"
+          echo "decision=$decision" >> "$GITHUB_OUTPUT"
+          echo "### Nightly gate: \`$decision\`" >> "$GITHUB_STEP_SUMMARY"
+
+  destroy:
+    name: Destroy
+    needs: gate
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'workflow_dispatch' && inputs.mode == 'destroy') ||
+        needs.gate.outputs.decision == 'destroy'
+      )
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/terraform-destroy.yml
+    secrets: inherit
+
+  watchdog:
+    name: Watchdog
+    if: github.event.schedule == '0 11 * * *' || inputs.mode == 'simulate-watchdog'
+    runs-on: ubuntu-latest
+    environment: lab-plan
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check for a forgotten server
+        env:
+          LINODE_TOKEN: ${{ secrets.LINODE_TOKEN }}
+          NOW: ${{ inputs.simulate_time }}
+        run: |
+          result="$(bash scripts/nightly-gate.sh --watchdog)"
+          echo "### Watchdog: \`$result\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$result" = "alert:missed-destroy" ]; then
+            echo "::error::The lab server is still running after the nightly destroy. Run 'down' or check the nightly runs."
+            exit 1
+          fi

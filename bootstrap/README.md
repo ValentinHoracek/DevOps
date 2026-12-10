@@ -1,0 +1,192 @@
+# Bootstrap – manual steps
+
+Everything in this repository is created by Terraform from GitHub Actions, with one exception: the steps on this page.
+They are the **only allowed manual changes**, because they must exist before Terraform can run
+(an account to deploy into, a place for Terraform to store its state, and a way for GitHub to sign in).
+
+Each step records **what** was done, **why**, **how** (exact commands), and **how it was verified**.
+Identifiers (subscription ID, tenant ID, client IDs, object IDs) are left out on purpose, because this repository is public.
+Section 6 shows how to look them up.
+
+| # | Step | Date | Status |
+|---|---|---|---|
+| 1 | Azure subscription `devops` + budget | 2026-12-10 | ✅ |
+| 2 | Terraform state storage | 2026-12-10 | ✅ |
+| 3 | Protection: versioning + soft delete | 2026-12-10 | ✅ |
+| 4 | GitHub → Azure sign-in (OIDC), two identities | 2026-12-10 | ✅ |
+| 5 | Credentials (Linode, SSH, GitHub environments) | 2026-12-10 | ✅ |
+| 6 | Create the empty state file | 2026-12-10 | ✅ |
+
+---
+
+## 1. Azure subscription and budget
+
+- **What:** a dedicated subscription `devops` (Microsoft Azure Plan, pay-as-you-go), in the same directory and on the
+  same billing profile as the owner's other subscription. Budget `budget-devops-monthly`: **€5/month**, e-mail alerts at
+  50 / 80 / 100 % of actual cost and 100 % of forecasted cost.
+- **Why dedicated:** the cost of this project shows separately, and access can be scoped to it.
+- **Why the budget:** it is a **detective** control (it alerts, it does not stop spending). Cost data lags by several hours.
+- **Note:** the Azure account was upgraded from the free trial to pay-as-you-go first; a free account allows only one subscription.
+
+```bash
+az login                                   # with MFA
+az account set --subscription devops
+az provider register --namespace Microsoft.Storage
+az provider show -n Microsoft.Storage --query registrationState -o tsv   # Registered
+```
+
+## 2. Terraform state storage
+
+- **What:** resource group `rg-devops-tfstate` and storage account `stdevopstfstate8836a5` with container `tfstate`,
+  in Sweden Central. Terraform keeps its state in blob `lab.tfstate`.
+- **Why manual:** Terraform cannot create the storage that holds its own state.
+- **Why Azure (not HCP Terraform):** GitHub signs in with OIDC, so no long-lived token is stored anywhere; locking is built in;
+  versioning and soft delete give a backup. HCP Terraform, used before, reported unauthorized access on 2026-12-09.
+- **Security settings:** shared key (access key) authorization **disabled**, so only Entra ID identities with a data role
+  can read or write; public blob access disabled; minimum TLS 1.2.
+
+```bash
+LOCATION=swedencentral
+RG=rg-devops-tfstate
+SA=stdevopstfstate$(openssl rand -hex 3)   # result used: stdevopstfstate8836a5
+
+az group create -n $RG -l $LOCATION
+az storage account create -n $SA -g $RG -l $LOCATION \
+  --sku Standard_LRS --kind StorageV2 --min-tls-version TLS1_2 \
+  --allow-blob-public-access false --allow-shared-key-access false
+
+# Owner needs a data role too (subscription Owner does not include data access).
+# It also allows running Terraform locally.
+ME=$(az ad signed-in-user show --query id -o tsv)
+SA_ID=$(az storage account show -n $SA -g $RG --query id -o tsv)
+az role assignment create --assignee-object-id $ME --assignee-principal-type User \
+  --role "Storage Blob Data Contributor" --scope $SA_ID
+
+# after 1-2 minutes (role propagation):
+az storage container create --name tfstate --account-name $SA --auth-mode login
+```
+
+**Verified:** storage account `ProvisioningState: Succeeded`, `AllowSharedKeyAccess: False`, `AllowBlobPublicAccess: False`;
+container `"created": true`.
+
+## 3. Protection: versioning and soft delete
+
+- **What:** blob versioning on; soft delete for blobs and containers, 14 days.
+- **Why:** every change of the state file keeps the previous version, and a deleted file or container can be restored.
+  This is the backup of the state; no second backend is needed.
+
+```bash
+az storage account blob-service-properties update -g $RG -n $SA \
+  --enable-versioning true \
+  --enable-delete-retention true --delete-retention-days 14 \
+  --enable-container-delete-retention true --container-delete-retention-days 14
+
+az storage account blob-service-properties show -g $RG -n $SA \
+  --query "{versioning:isVersioningEnabled, blobDelete:deleteRetentionPolicy.days, containerDelete:containerDeleteRetentionPolicy.days}" -o table
+az storage account show -n $SA --query allowSharedKeyAccess
+```
+
+**Verified:** `True  14  14`; `false`.
+
+## 4. GitHub → Azure sign-in (OIDC)
+
+- **What:** two app registrations, each trusting exactly one GitHub environment through a **federated credential**
+  (no client secret exists):
+
+| App registration | Trusts (subject) | Role on container `tfstate` | Used by |
+|---|---|---|---|
+| `gh-devops-terraform` | `repo:ValentinHoracek/DevOps:environment:lab` | Storage Blob Data **Contributor** | apply, destroy, nightly destroy (`main` only) |
+| `gh-devops-terraform-plan` | `repo:ValentinHoracek/DevOps:environment:lab-plan` | Storage Blob Data **Reader** | plan on pull requests |
+
+- **Why two:** pull requests run code that is not reviewed yet. The plan identity can read the state but never change it
+  (plans run with `-lock=false`). Least privilege, same as the read-only Linode token for plans.
+- **Why scoped to the container:** neither identity can touch anything else in Azure.
+
+```bash
+APP_ID=$(az ad app create --display-name gh-devops-terraform --query appId -o tsv)
+az ad sp create --id $APP_ID
+az ad app federated-credential create --id $APP_ID --parameters '{
+  "name": "github-lab",
+  "issuer": "https://token.actions.githubusercontent.com",
+  "subject": "repo:ValentinHoracek/DevOps:environment:lab",
+  "audiences": ["api://AzureADTokenExchange"]
+}'
+az role assignment create --assignee $APP_ID --role "Storage Blob Data Contributor" \
+  --scope "$SA_ID/blobServices/default/containers/tfstate"
+
+PLAN_APP_ID=$(az ad app create --display-name gh-devops-terraform-plan --query appId -o tsv)
+az ad sp create --id $PLAN_APP_ID
+az ad app federated-credential create --id $PLAN_APP_ID --parameters '{
+  "name": "github-lab-plan",
+  "issuer": "https://token.actions.githubusercontent.com",
+  "subject": "repo:ValentinHoracek/DevOps:environment:lab-plan",
+  "audiences": ["api://AzureADTokenExchange"]
+}'
+az role assignment create --assignee $PLAN_APP_ID --role "Storage Blob Data Reader" \
+  --scope "$SA_ID/blobServices/default/containers/tfstate"
+```
+
+**Verified:**
+- `gh-devops-terraform`: one federated credential (`github-lab`), one role (Storage Blob Data Contributor, scope `/containers/tfstate`).
+- `gh-devops-terraform-plan`: one federated credential (`github-lab-plan`), one role (Storage Blob Data Reader).
+
+## 5. Credentials
+
+- **What:** all credentials were created new on 2026-12-10; the old ones (Linode token, Cloudflare DNS token, SSH keys,
+  HCP Terraform token) were revoked or deleted. The repository has **no repository secrets**: everything lives in two
+  GitHub **environments**.
+- **Why environments:** `lab` is limited to the `main` branch, so only reviewed and merged code gets write access.
+  `lab-plan` has no branch rule (plans run on pull requests) and gets read-only credentials only.
+
+| Environment | Deployment branches | Required reviewers |
+|---|---|---|
+| `lab` | `main` only | none ("up" from `main` needs no click; review happens in the PR) |
+| `lab-plan` | no restriction | none |
+
+| Name | Kind | Environment | Purpose / scope | Created | Expires | Renew |
+|---|---|---|---|---|---|---|
+| `AZURE_CLIENT_ID` | variable | `lab` | app `gh-devops-terraform` (state read/write) | 2026-12-10 | – | – |
+| `AZURE_CLIENT_ID` | variable | `lab-plan` | app `gh-devops-terraform-plan` (state read only) | 2026-12-10 | – | – |
+| `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | variable | both | sign-in target (subscription `devops`) | 2026-12-10 | – | – |
+| `LAB_SSH_PUBLIC_KEY` | variable | both | public part of the lab SSH key, put on the server | 2026-12-10 | – | with the key |
+| `LAB_SSH_PRIVATE_KEY` | secret | `lab` | lab SSH key `devops_lab_ed25519` (ed25519, no passphrase: used by workflows), for Ansible from phase 2 | 2026-12-10 | – | new key: `ssh-keygen`, update both entries |
+| `LINODE_TOKEN` | secret | `lab` | Linode token `devops-lab`: Linodes read/write, Firewalls read/write, Events read only | 2026-12-10 | **2027-06-10** | Linode → API Tokens → create new, replace secret, revoke old |
+| `LINODE_TOKEN` | secret | `lab-plan` | Linode token `devops-lab-plan`: Linodes read only, Firewalls read only | 2026-12-10 | **2027-06-10** | same |
+
+The Azure sign-in uses OIDC (section 4): there is no Azure secret to store or renew.
+
+The private SSH key also exists only on the owner's PC (`~/.ssh/devops_lab_ed25519`). If it is lost, create a new key;
+nothing else depends on it.
+
+**Verified:** Settings → Secrets and variables → Actions shows "This repository has no secrets"; environment secrets:
+`LAB_SSH_PRIVATE_KEY` (`lab`), `LINODE_TOKEN` (`lab`), `LINODE_TOKEN` (`lab-plan`); 4 variables in each environment.
+
+## 6. Create the empty state file
+
+The read-only plan identity (`gh-devops-terraform-plan`) cannot create the state file. Without it, the PR plan fails
+on `terraform init` with `403 AuthorizationPermissionMismatch` ... `404 The specified blob does not exist`.
+Create it once, as the owner (Storage Blob Data Contributor, section 2):
+
+```bash
+cd Terraform
+az login
+az account set --subscription devops
+terraform init
+```
+
+Check: `az storage blob list --account-name stdevopstfstate8836a5 --container-name tfstate --auth-mode login --query "[].name" -o tsv`
+shows `lab.tfstate`. `down` keeps the file (with no resources in it), so this is needed only once.
+
+## 7. Looking up the identifiers
+
+They are not secret (nobody can sign in with them), but they stay out of this public repository.
+
+```bash
+az account set --subscription devops
+az ad app list --display-name gh-devops-terraform      --query "[0].appId" -o tsv   # AZURE_CLIENT_ID for environment lab
+az ad app list --display-name gh-devops-terraform-plan --query "[0].appId" -o tsv   # AZURE_CLIENT_ID for environment lab-plan
+az account show --query tenantId -o tsv                                              # AZURE_TENANT_ID
+az account show --query id -o tsv                                                    # AZURE_SUBSCRIPTION_ID
+```
+
+Portal: Microsoft Entra ID → App registrations (client and tenant ID); Subscriptions → `devops` (subscription ID).

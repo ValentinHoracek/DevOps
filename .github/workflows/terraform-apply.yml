@@ -1,36 +1,98 @@
-name: Terraform Apply
+name: Terraform apply
 
+# Creates or updates the lab server. Run by hand or called by the "up" chain.
 on:
   workflow_dispatch:
+    inputs:
+      keep_until:
+        description: Date (YYYY-MM-DD) of the night the nightly destroy should skip; empty = no skip
+        type: string
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      keep_until:
+        description: Date (YYYY-MM-DD) of the night the nightly destroy should skip; empty = no skip
+        type: string
+        required: false
+        default: ""
+    outputs:
+      server_label:
+        description: Name of the lab server
+        value: ${{ jobs.apply.outputs.server_label }}
+
+permissions:
+  contents: read
 
 jobs:
   apply:
-    runs-on: ubuntu-latest 
+    name: Terraform apply
+    runs-on: ubuntu-latest
+    environment: lab
+    # Job-level, so a calling workflow never waits for itself. Never cancel a running apply/destroy.
+    concurrency:
+      group: lab
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      server_label: ${{ steps.result.outputs.server_label }}
     defaults:
       run:
         working-directory: Terraform
     env:
-      TF_TOKEN_app_terraform_io: ${{ secrets.TERRAFORM_API_TOKEN }}
-      
-      TF_VAR_linode_token: ${{ secrets.LINODE_API_TOKEN }}
-      TF_VAR_ssh_public_key: ${{ secrets.LINODE_SSH_PUBLIC_KEY }}
-    
-      TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_linode_token: ${{ secrets.LINODE_TOKEN }}
+      TF_VAR_ssh_public_key: ${{ vars.LAB_SSH_PUBLIC_KEY }}
+      TF_VAR_keep_until: ${{ inputs.keep_until }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read tool versions
+        id: versions
+        uses: ./.github/actions/tool-versions
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v4
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
-          terraform_version: 1.12.2
+          terraform_version: ${{ steps.versions.outputs.terraform }}
+          terraform_wrapper: false
 
-      - name: Terraform Init
-        run: terraform init
-        
-      - name: Terraform Plan
-        run: terraform plan
+      - name: Init
+        run: terraform init -input=false -no-color
 
-      - name: Terraform Apply
-        run: terraform apply -auto-approve
+      - name: Plan
+        run: terraform plan -input=false -no-color -out=tfplan
+
+      - name: Apply
+        run: terraform apply -input=false -no-color tfplan
+
+      # The server IP is a sensitive output: this repository is public, so it never appears in logs or the summary.
+      - name: Result
+        id: result
+        env:
+          KEEP_UNTIL: ${{ inputs.keep_until }}
+          TF_VERSION: ${{ steps.versions.outputs.terraform }}
+        run: |
+          label="$(terraform output -raw server_label)"
+          server_id="$(terraform output -raw server_id)"
+          echo "server_label=$label" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Lab server is up"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Server | \`$label\` (Linode ID $server_id) |"
+            echo "| IP address | not shown (public repo): Linode Cloud Manager → Linodes |"
+            echo "| Firewall | inbound SSH only; outbound allow-list |"
+            echo "| Skip nightly destroy | ${KEEP_UNTIL:-no} |"
+            echo "| Terraform | $TF_VERSION |"
+          } >> "$GITHUB_STEP_SUMMARY"

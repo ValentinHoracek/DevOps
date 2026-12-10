@@ -1,0 +1,39 @@
+name: Tool versions
+description: Read the pinned tool versions from versions.json (the single source of truth). Needs the repository checked out.
+
+outputs:
+  terraform:
+    description: Terraform CLI version (without "v")
+    value: ${{ steps.read.outputs.terraform }}
+  tflint:
+    description: TFLint version (without "v")
+    value: ${{ steps.read.outputs.tflint }}
+  checkov:
+    description: Checkov version
+    value: ${{ steps.read.outputs.checkov }}
+  actionlint:
+    description: actionlint version (without "v")
+    value: ${{ steps.read.outputs.actionlint }}
+  ansible_core:
+    description: ansible-core version
+    value: ${{ steps.read.outputs.ansible_core }}
+  ansible_lint:
+    description: ansible-lint version
+    value: ${{ steps.read.outputs.ansible_lint }}
+
+runs:
+  using: composite
+  steps:
+    - id: read
+      shell: bash
+      run: |
+        set -euo pipefail
+        file="${GITHUB_WORKSPACE}/versions.json"
+        for tool in terraform tflint checkov actionlint ansible_core ansible_lint; do
+          version="$(jq -r --arg t "$tool" '.[$t].version // empty' "$file")"
+          if [[ -z "$version" ]]; then
+            echo "::error file=versions.json::No version for '$tool'"
+            exit 1
+          fi
+          echo "$tool=$version" >> "$GITHUB_OUTPUT"
+        done

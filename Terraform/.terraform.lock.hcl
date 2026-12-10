@@ -1,28 +1,13 @@
 # This file is maintained automatically by "terraform init".
 # Manual edits may be lost in future updates.
 
-provider "registry.terraform.io/cloudflare/cloudflare" {
-  version     = "5.20.0"
-  constraints = "~> 5.7"
-  hashes = [
-    "h1:VIQW9NHwzenmKrh7JRaLGHvpNwGQbG0oKoWHpXDjHkI=",
-    "zh:33f8b477009d88603ea9db6380a01be902478f2132ba4bc0f32120af4794e848",
-    "zh:37b2e6b3e25436d26863720a97c8620c16551a8748d954c887776e3647548138",
-    "zh:6a592e20f925548fe5bbdac87c9b5f244eaaaa57d8da29c585a92f19b2459d4c",
-    "zh:860bfc66eec97ec5c25ddf54d6c4dc6b0a5b07e97532faeab338549bd6867292",
-    "zh:91f6140b583e5b1e707d91a02cda676ed7ae0f49ec67a92e035b0e3c08cec7e4",
-    "zh:9db34266400425f4644563be35b4791e7e126664b5eaeee52379043da7841b15",
-    "zh:c05f332434164f35bd4366a7550184fd1fbbb57d0522dfe7fdf16898e9e5611b",
-    "zh:f809ab383cca0a5f83072981c64208cbd7fa67e986a86ee02dd2c82333221e32",
-    "zh:f8da53035b40c4df1258d7cf564d93a6289c2f55554d0dd05a681f25a0c67f8c",
-  ]
-}
-
 provider "registry.terraform.io/linode/linode" {
   version     = "3.14.1"
   constraints = "~> 3.14.1"
   hashes = [
     "h1:It78XWs9YVtxJvlyagA7G8zZ/x+IaF2NiICoywT5Z1k=",
+    "h1:VLSTYsHy4/0N60kZHemW5rct5tuAZ0aVuTjkWuLzFEE=",
+    "h1:XNfCTg85vEWjIvcM2RL8q4/JEarrs3BWffo99PozYfE=",
     "zh:300fe0d5791527485e7e1dfda3a81283ecdabef4b48e5ba29f29d6cd1936eab7",
     "zh:3d7c36946b4be99bf4c2c341f7124118803af3d09b5e36fc3f2ba450b0a4bfab",
     "zh:425768f3b409d868db05e79100c8032d20db7d7aa316ace20d76d5996e2a9f36",

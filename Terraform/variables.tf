@@ -1,20 +1,45 @@
 variable "linode_token" {
-  description = "Linode API Token"
-  type        = string
-}
-
-variable "ssh_public_key" {
-  description = "Public SSH key for devops server"
-  type        = string
-}
-
-variable "cloudflare_api_token" {
-  description = "Cloudflare API token with DNS edit permissions"
+  description = "Linode API token (GitHub environment secret LINODE_TOKEN)"
   type        = string
   sensitive   = true
 }
 
-variable "cloudflare_zone_id" {
-  description = "Cloudflare Zone ID for your domain"
+variable "ssh_public_key" {
+  description = "Public part of the lab SSH key (GitHub environment variable LAB_SSH_PUBLIC_KEY)"
   type        = string
+}
+
+variable "server_type" {
+  description = "Linode plan of the lab server"
+  type        = string
+  default     = "g6-nanode-1"
+}
+
+variable "region" {
+  description = "Linode region"
+  type        = string
+  default     = "eu-central"
+}
+
+variable "image" {
+  description = "Operating system image"
+  type        = string
+  default     = "linode/ubuntu24.04"
+}
+
+variable "label" {
+  description = "Name of the lab server"
+  type        = string
+  default     = "devops-server"
+}
+
+variable "keep_until" {
+  description = "Date (YYYY-MM-DD) of the night the nightly destroy should skip; empty = no skip"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^(\\d{4}-\\d{2}-\\d{2})?$", var.keep_until))
+    error_message = "The keep_until value must be empty or a date in the form YYYY-MM-DD."
+  }
 }
