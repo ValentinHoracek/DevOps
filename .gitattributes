@@ -1,0 +1,4 @@
+# Same line endings for Windows (SourceTree) and WSL git.
+# Files are stored with LF in the repo; each side may check them out as it likes.
+* text=auto
+*.sh text eol=lf
