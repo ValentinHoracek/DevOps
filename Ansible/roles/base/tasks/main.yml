@@ -1,4 +1,5 @@
 ---
 # roles/base/tasks/main.yml
 
-- import_tasks: os.yml
+- name: Prepare the operating system
+  ansible.builtin.import_tasks: os.yml
