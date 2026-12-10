@@ -15,6 +15,7 @@ by GitHub Actions, with Terraform state in Azure and the nightly auto-destroy.
 [![actionlint](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.actionlint.version&label=actionlint&color=2088FF&logo=githubactions&logoColor=white)](https://github.com/rhysd/actionlint)
 [![ansible-core](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.ansible_core.version&label=ansible-core&color=EE0000&logo=ansible)](https://www.ansible.com/)
 [![ansible-lint](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.ansible_lint.version&label=ansible-lint&color=EE0000&logo=ansible)](https://github.com/ansible/ansible-lint)
+[![cloudflared](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.cloudflared.version&label=cloudflared&color=F38020&logo=cloudflare&logoColor=white)](https://github.com/cloudflare/cloudflared)
 
 The badges read [`versions.json`](versions.json), the single source of tool versions: the workflows use the same
 file, so a badge always shows the version the pipeline really runs. Renovate keeps everything up to date by pull

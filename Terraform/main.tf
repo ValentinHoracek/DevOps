@@ -17,6 +17,10 @@ terraform {
       source  = "linode/linode"
       version = "~> 3.14.1"
     }
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
+      version = "~> 5.30"
+    }
   }
 }
 
@@ -24,18 +28,37 @@ provider "linode" {
   token = var.linode_token
 }
 
+provider "cloudflare" {
+  api_token = var.cloudflare_api_token
+}
+
 locals {
   tags = concat(
     ["devops", "platform"],
     var.keep_until == "" ? [] : ["keep-until-${var.keep_until}"],
   )
+
+  # Tool versions: versions.json is the single source (also used by the workflows and Renovate).
+  versions     = jsondecode(file("${path.module}/../versions.json"))
+  ssh_hostname = "ssh.${var.domain}"
 }
 
 resource "linode_instance" "devops_server" {
-  label           = var.label
-  image           = var.image
-  region          = var.region
-  type            = var.server_type
+  label  = var.label
+  image  = var.image
+  region = var.region
+  type   = var.server_type
+  # Root keeps the key for emergencies only; SSH goes through the tunnel as user devops.
   authorized_keys = [var.ssh_public_key]
   tags            = local.tags
+
+  # First boot: create user devops and start the tunnel (see cloud-init.yaml.tftpl).
+  # Contains the tunnel token, so Terraform treats it as sensitive.
+  metadata {
+    user_data = base64encode(templatefile("${path.module}/cloud-init.yaml.tftpl", {
+      ssh_public_key      = var.ssh_public_key
+      tunnel_token        = data.cloudflare_zero_trust_tunnel_cloudflared_token.server.token
+      cloudflared_version = local.versions.cloudflared.version
+    }))
+  }
 }

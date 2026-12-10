@@ -1,0 +1,34 @@
+#cloud-config
+# First boot of the platform server (Linode Metadata). Only two things happen here:
+# the devops user and the tunnel. Everything else is done by Ansible, through the tunnel.
+
+users:
+  - name: devops
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - ${ssh_public_key}
+
+write_files:
+  - path: /usr/local/sbin/install-cloudflared.sh
+    permissions: "0700"
+    content: |
+      #!/bin/bash
+      # Installs the pinned cloudflared version from its GitHub release and checks the SHA-256
+      # published in that release's notes. Stops on any mismatch.
+      set -euo pipefail
+      version="${cloudflared_version}"
+      file="cloudflared-linux-amd64.deb"
+      cd "$(mktemp -d)"
+      curl -fsSL --retry 5 -o "$file" "https://github.com/cloudflare/cloudflared/releases/download/$${version}/$${file}"
+      sha="$(curl -fsSL --retry 5 "https://api.github.com/repos/cloudflare/cloudflared/releases/tags/$${version}" \
+        | grep -oE "$${file}: [0-9a-f]{64}" | head -n1 | cut -d' ' -f2)"
+      if [ -z "$sha" ]; then echo "No SHA-256 for $file in release $version" >&2; exit 1; fi
+      echo "$sha  $file" | sha256sum -c -
+      dpkg -i "$file"
+
+runcmd:
+  - /usr/local/sbin/install-cloudflared.sh
+  - cloudflared service install ${tunnel_token}

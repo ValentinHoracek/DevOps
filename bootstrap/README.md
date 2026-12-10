@@ -16,6 +16,7 @@ Section 6 shows how to look them up.
 | 4 | GitHub → Azure sign-in (OIDC), two identities | 2026-12-10 | ✅ |
 | 5 | Credentials (Linode, SSH, GitHub environments) | 2026-12-10 | ✅ |
 | 6 | Create the empty state file | 2026-12-10 | ✅ |
+| 7 | Cloudflare: GitHub login and pipeline tokens | 2026-12-10 | ✅ |
 
 ---
 
@@ -154,6 +155,10 @@ az role assignment create --assignee $PLAN_APP_ID --role "Storage Blob Data Read
 | `SSH_PRIVATE_KEY` | secret | `platform` | platform SSH key `devops_platform_ed25519` (ed25519, no passphrase: used by workflows), for Ansible from phase 2 | 2026-12-10 | – | new key: `ssh-keygen`, update both entries |
 | `LINODE_TOKEN` | secret | `platform` | Linode token `devops-platform`: Linodes read/write, Firewalls read/write, Events read only | 2026-12-10 | **2027-06-10** | Linode → API Tokens → create new, replace secret, revoke old |
 | `LINODE_TOKEN` | secret | `platform-plan` | Linode token `devops-platform-plan`: Linodes read only, Firewalls read only | 2026-12-10 | **2027-06-10** | same |
+| `CLOUDFLARE_API_TOKEN` | secret | `platform` | Cloudflare token `devops-platform` (section 7) | 2026-12-10 | **2027-06-10** | Cloudflare → My Profile → API Tokens → Roll, replace secret |
+| `CLOUDFLARE_API_TOKEN` | secret | `platform-plan` | Cloudflare token `devops-platform-plan` (section 7, read only) | 2026-12-10 | **2027-06-10** | same |
+| `ACCESS_ALLOWED_EMAIL` | secret | both | the only email Cloudflare Access lets in (a secret so logs mask it) | 2026-12-10 | – | – |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `ACCESS_GITHUB_IDP_ID` | variable | both | Cloudflare account, zone `valentinhoracek.com`, GitHub login method (section 7) | 2026-12-10 | – | – |
 
 The Azure sign-in uses OIDC (section 4): there is no Azure secret to store or renew.
 
@@ -161,7 +166,8 @@ The private SSH key also exists only on the owner's PC (`~/.ssh/devops_platform_
 nothing else depends on it.
 
 **Verified:** Settings → Secrets and variables → Actions shows "This repository has no secrets"; environment secrets:
-`SSH_PRIVATE_KEY` (`platform`), `LINODE_TOKEN` (`platform`), `LINODE_TOKEN` (`platform-plan`); 4 variables in each environment.
+`SSH_PRIVATE_KEY` (`platform`), `LINODE_TOKEN` (`platform`), `LINODE_TOKEN` (`platform-plan`); 4 variables in each environment
+(before the Cloudflare items of section 7).
 
 ## 6. Create the empty state file
 
@@ -179,7 +185,33 @@ terraform init
 Check: `az storage blob list --account-name stdevopstfstate8836a5 --container-name tfstate --auth-mode login --query "[].name" -o tsv`
 shows `platform.tfstate`. `down` keeps the file (with no resources in it), so this is needed only once.
 
-## 7. Looking up the identifiers
+## 7. Cloudflare: GitHub login and pipeline tokens
+
+Permanent, set up once. Everything else in Cloudflare (tunnel, DNS records, Access applications, service token)
+is created by `up` and removed by `down`.
+
+1. **Zero Trust:** Zero Trust Free plan ($0, up to 50 users; Cloudflare asks for a payment method even for Free).
+   Team domain `valentinhoracek.cloudflareaccess.com`.
+2. **GitHub OAuth app** `Cloudflare Access` (owner's GitHub → Settings → Developer settings → OAuth Apps):
+   homepage `https://valentinhoracek.cloudflareaccess.com`, redirect URI
+   `https://valentinhoracek.cloudflareaccess.com/cdn-cgi/access/callback`; wildcard, device flow and token expiry off.
+   GitHub grants read-only access to email and organizations.
+3. **Login method:** Zero Trust → Integrations → Identity providers → GitHub (client ID and secret from step 2),
+   finish setup, **Test** shows the owner's email. Its ID (end of the edit page address) is `ACCESS_GITHUB_IDP_ID`.
+   Access applications allow only this login and redirect straight to it (no email PIN).
+4. **API tokens** (My Profile → API Tokens → Custom token), valid 2026-12-10 to 2027-06-10, no IP filter:
+
+   | Token | Account policy | Zone policy (`valentinhoracek.com` only) | Secret in |
+   |---|---|---|---|
+   | `devops-platform` | Cloudflare Tunnel: Edit; Access: Apps and Policies: Edit; Access: Service Tokens: Edit; Access: Organizations, Identity Providers, and Groups: Read | DNS: Edit | `platform` |
+   | `devops-platform-plan` | the same four, all Read | DNS: Read | `platform-plan` |
+
+5. **GitHub:** variables and secrets as in section 5.
+
+**Verified:** Test of the GitHub login shows the owner's email; `platform` 4 secrets + 7 variables,
+`platform-plan` 3 secrets + 7 variables.
+
+## 8. Looking up the identifiers
 
 They are not secret (nobody can sign in with them), but they stay out of this public repository.
 

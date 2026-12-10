@@ -20,6 +20,9 @@ outputs:
   ansible_lint:
     description: ansible-lint version
     value: ${{ steps.read.outputs.ansible_lint }}
+  cloudflared:
+    description: cloudflared version (GitHub release tag)
+    value: ${{ steps.read.outputs.cloudflared }}
 
 runs:
   using: composite
@@ -29,7 +32,7 @@ runs:
       run: |
         set -euo pipefail
         file="${GITHUB_WORKSPACE}/versions.json"
-        for tool in terraform tflint checkov actionlint ansible_core ansible_lint; do
+        for tool in terraform tflint checkov actionlint ansible_core ansible_lint cloudflared; do
           version="$(jq -r --arg t "$tool" '.[$t].version // empty' "$file")"
           if [[ -z "$version" ]]; then
             echo "::error file=versions.json::No version for '$tool'"
