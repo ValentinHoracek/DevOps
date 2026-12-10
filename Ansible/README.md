@@ -1,6 +1,6 @@
 # Ansible
 
-Configures the lab server after Terraform creates it. Phase 1 keeps only a minimal, clean base;
+Configures the platform server after Terraform creates it. Phase 1 keeps only a minimal, clean base;
 phase 2 adds hardening (own user, no root login), k3s and the step in the "up" chain.
 
 ## Structure
@@ -9,7 +9,7 @@ phase 2 adds hardening (own user, no root login), k3s and the step in the "up" c
 |---|---|
 | `ansible.cfg` | Local Ansible configuration |
 | `inventories/devops/` | Which machines to manage (phase 2: filled with the server from Terraform) |
-| `playbooks/bootstrap.yml` | Bootstrap of the lab server: applies role `base` |
+| `playbooks/bootstrap.yml` | Bootstrap of the platform server: applies role `base` |
 | `roles/base/` | Checks the OS (Ubuntu 22.04 or newer), updates packages, installs basic tools |
 
 ## Checks

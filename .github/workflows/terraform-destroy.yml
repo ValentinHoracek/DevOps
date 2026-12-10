@@ -13,10 +13,10 @@ jobs:
   destroy:
     name: Terraform destroy
     runs-on: ubuntu-latest
-    environment: lab
+    environment: platform
     # Job-level, so a calling workflow never waits for itself. Never cancel a running apply/destroy.
     concurrency:
-      group: lab
+      group: platform
       cancel-in-progress: false
     permissions:
       contents: read
@@ -31,7 +31,7 @@ jobs:
       ARM_USE_OIDC: "true"
       TF_IN_AUTOMATION: "true"
       TF_VAR_linode_token: ${{ secrets.LINODE_TOKEN }}
-      TF_VAR_ssh_public_key: ${{ vars.LAB_SSH_PUBLIC_KEY }}
+      TF_VAR_ssh_public_key: ${{ vars.SSH_PUBLIC_KEY }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,10 +72,10 @@ jobs:
           PLAN_EXITCODE: ${{ steps.plan.outputs.exitcode }}
         run: |
           {
-            echo "### Lab destroy"
+            echo "### Platform destroy"
             echo ""
             if [ "$PLAN_EXITCODE" = "0" ]; then
-              echo "Nothing to destroy: no lab resources exist."
+              echo "Nothing to destroy: no platform resources exist."
             else
               echo "Destroyed:"
               echo ""

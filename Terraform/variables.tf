@@ -5,12 +5,12 @@ variable "linode_token" {
 }
 
 variable "ssh_public_key" {
-  description = "Public part of the lab SSH key (GitHub environment variable LAB_SSH_PUBLIC_KEY)"
+  description = "Public part of the platform SSH key (GitHub environment variable SSH_PUBLIC_KEY)"
   type        = string
 }
 
 variable "server_type" {
-  description = "Linode plan of the lab server"
+  description = "Linode plan of the platform server"
   type        = string
   default     = "g6-nanode-1"
 }
@@ -28,7 +28,7 @@ variable "image" {
 }
 
 variable "label" {
-  description = "Name of the lab server"
+  description = "Name of the platform server"
   type        = string
   default     = "devops-server"
 }
