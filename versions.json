@@ -1,0 +1,6 @@
+{
+  "terraform":  { "version": "1.17.3", "datasource": "github-releases", "depName": "hashicorp/terraform" },
+  "tflint":     { "version": "0.66.0", "datasource": "github-releases", "depName": "terraform-linters/tflint" },
+  "checkov":    { "version": "3.4.14", "datasource": "pypi", "depName": "checkov" },
+  "actionlint": { "version": "1.7.12", "datasource": "github-releases", "depName": "rhysd/actionlint" }
+}

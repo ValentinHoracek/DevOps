@@ -1,0 +1,22 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate updates the tool versions in versions.json (Terraform CLI, TFLint, Checkov, actionlint). GitHub Actions and Terraform providers stay with Dependabot (.github/dependabot.yml).",
+  "extends": ["config:recommended"],
+  "enabledManagers": ["custom.regex"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "One tool per line in versions.json: version, datasource, depName",
+      "managerFilePatterns": ["/^versions\\.json$/"],
+      "matchStrings": [
+        "\"version\":\\s*\"(?<currentValue>[^\"]+)\",\\s*\"datasource\":\\s*\"(?<datasource>[^\"]+)\",\\s*\"depName\":\\s*\"(?<depName>[^\"]+)\""
+      ],
+      "extractVersionTemplate": "^v?(?<version>.*)$"
+    }
+  ],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "schedule": ["before 6am on monday"],
+  "timezone": "Europe/Prague",
+  "semanticCommits": "enabled"
+}

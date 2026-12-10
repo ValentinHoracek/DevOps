@@ -1,23 +1,19 @@
 # DevOps
 
 ## Tools
-| Name       | Version                                                                                                                                                                     |
-|------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Terraform  | [![Terraform](https://img.shields.io/badge/Terraform-1.12.2-623CE4?logo=terraform)](https://www.terraform.io/)                                                              |
-| Linode     | [![Linode Provider](https://img.shields.io/badge/Linode%20Provider-3.14.1-00ADEF?logo=akamai&logoColor=white)](https://registry.terraform.io/providers/linode/linode/latest) |
-| Cloudflare | [![Cloudflare](https://img.shields.io/badge/Cloudflare%20Provider-5.20.0-F38020?logo=cloudflare)](https://registry.terraform.io/providers/cloudflare/cloudflare/latest)     |
-| TFLint     | [![TFLint](https://img.shields.io/badge/TFLint-0.66.0-4F5D95?logo=terraform&logoColor=white)](https://github.com/terraform-linters/tflint)                                  |
-| Checkov    | [![Checkov](https://img.shields.io/badge/Checkov-3.4.14-0C0C0C?logo=bridgecrew&logoColor=white)](https://www.checkov.io/)                                                  |
-| Ansible    | [![Ansible](https://img.shields.io/badge/Ansible-unknown-EE0000?logo=ansible&logoColor=white)](https://www.ansible.com/)                                                    |
+
+[![Terraform](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.terraform.version&label=Terraform&color=623CE4&logo=terraform)](https://www.terraform.io/)
+[![TFLint](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.tflint.version&label=TFLint&color=4F5D95&logo=terraform&logoColor=white)](https://github.com/terraform-linters/tflint)
+[![Checkov](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.checkov.version&label=Checkov&color=0C0C0C)](https://www.checkov.io/)
+[![actionlint](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.actionlint.version&label=actionlint&color=2088FF&logo=githubactions&logoColor=white)](https://github.com/rhysd/actionlint)
+
+The badges read [`versions.json`](versions.json), the single source of tool versions: the workflows use the same file, so a badge always shows the version the pipeline really runs. Renovate updates it by pull request. Terraform provider versions are in [`Terraform/.terraform.lock.hcl`](Terraform/.terraform.lock.hcl) (updated by Dependabot).
 
 ## Automatic actions
 ### Terraform Quality Checks
 Check Terraform with
 - TFLint
 - Checkov
-
-### Badge Updates
-Run autoamtic badge update for used tools.
 
 ## Setup
 Run actions from GitHub.
