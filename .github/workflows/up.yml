@@ -1,6 +1,6 @@
 name: up
 
-# Starts the lab: creates the server and firewall. Phase 2 adds the Ansible step and k3s.
+# Starts the platform: creates the server and firewall. Phase 2 adds the Ansible step and k3s.
 on:
   workflow_dispatch:
     inputs:

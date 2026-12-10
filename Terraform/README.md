@@ -1,6 +1,6 @@
 # Terraform
 
-Creates the lab server on Linode: one instance plus a Cloud Firewall (inbound: only SSH; outbound: allow-list).
+Creates the platform server on Linode: one instance plus a Cloud Firewall (inbound: only SSH; outbound: allow-list).
 Normally it runs from GitHub Actions ("up" / "down"); running it locally is optional.
 
 ## Files
@@ -15,7 +15,7 @@ Normally it runs from GitHub Actions ("up" / "down"); running it locally is opti
 
 ## State
 
-The state is stored in Azure Storage: account `stdevopstfstate8836a5`, container `tfstate`, blob `lab.tfstate`
+The state is stored in Azure Storage: account `stdevopstfstate8836a5`, container `tfstate`, blob `platform.tfstate`
 (set up by hand, see [`bootstrap/README.md`](../bootstrap/README.md)). Access keys are disabled, so sign-in is
 Entra ID only: GitHub Actions uses OIDC, locally you use `az login`.
 
@@ -24,7 +24,7 @@ Entra ID only: GitHub Actions uses OIDC, locally you use `az login`.
 | Variable | Default | Set by |
 |---|---|---|
 | `linode_token` | – | secret `LINODE_TOKEN` of the GitHub environment |
-| `ssh_public_key` | – | variable `LAB_SSH_PUBLIC_KEY` of the GitHub environment |
+| `ssh_public_key` | – | variable `SSH_PUBLIC_KEY` of the GitHub environment |
 | `server_type` | `g6-nanode-1` | – |
 | `region` | `eu-central` | – |
 | `image` | `linode/ubuntu24.04` | – |
@@ -40,7 +40,7 @@ az login
 az account set --subscription devops
 cd Terraform
 export TF_VAR_linode_token='<token>'                     # never commit it
-export TF_VAR_ssh_public_key="$(cat ~/.ssh/devops_lab_ed25519.pub)"
+export TF_VAR_ssh_public_key="$(cat ~/.ssh/devops_platform_ed25519.pub)"
 terraform init
 terraform plan
 ```

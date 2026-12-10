@@ -10,7 +10,7 @@
 set -euo pipefail
 export TZ=Europe/Prague
 
-# Linode API answer for the lab server (filtered by label), or the test answer.
+# Linode API answer for the platform server (filtered by label), or the test answer.
 instances() {
   if [[ -n "${INSTANCES_JSON:-}" ]]; then
     echo "$INSTANCES_JSON"
@@ -69,10 +69,10 @@ self_test() {
   # Linode API answers; "created" is UTC like in the real API.
   local -A answer=(
     [none]='{"data":[]}'
-    [plain]='{"data":[{"label":"devops-server","created":"2026-12-10T19:00:00","tags":["devops","lab"]}]}'
-    [keep_today]='{"data":[{"label":"devops-server","created":"2026-12-10T19:00:00","tags":["devops","lab","keep-until-2026-12-11"]}]}'
-    [keep_yesterday]='{"data":[{"label":"devops-server","created":"2026-12-09T19:00:00","tags":["devops","lab","keep-until-2026-12-10"]}]}'
-    [morning]='{"data":[{"label":"devops-server","created":"2026-12-11T08:00:00","tags":["devops","lab"]}]}'
+    [plain]='{"data":[{"label":"devops-server","created":"2026-12-10T19:00:00","tags":["devops","platform"]}]}'
+    [keep_today]='{"data":[{"label":"devops-server","created":"2026-12-10T19:00:00","tags":["devops","platform","keep-until-2026-12-11"]}]}'
+    [keep_yesterday]='{"data":[{"label":"devops-server","created":"2026-12-09T19:00:00","tags":["devops","platform","keep-until-2026-12-10"]}]}'
+    [morning]='{"data":[{"label":"devops-server","created":"2026-12-11T08:00:00","tags":["devops","platform"]}]}'
   )
   while IFS='|' read -r mode now json expected; do
     total=$((total + 1))

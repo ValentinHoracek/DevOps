@@ -1,6 +1,6 @@
 name: down
 
-# Destroys the lab.
+# Destroys the platform.
 #   - Manual run: destroys at once (ignores the skip-tonight tag).
 #   - Nightly: every hour 00:00-04:00 UTC. The gate destroys only inside 02:00-05:59 Prague time
 #     (winter and summer time) and only if the server has no skip tag for tonight.
@@ -34,7 +34,7 @@ jobs:
     if: github.event.schedule == '0 0-4 * * *' || inputs.mode == 'simulate-nightly'
     runs-on: ubuntu-latest
     # Read-only Linode token is enough to look at the server.
-    environment: lab-plan
+    environment: platform-plan
     outputs:
       decision: ${{ steps.gate.outputs.decision }}
     steps:
@@ -71,7 +71,7 @@ jobs:
     name: Watchdog
     if: github.event.schedule == '0 11 * * *' || inputs.mode == 'simulate-watchdog'
     runs-on: ubuntu-latest
-    environment: lab-plan
+    environment: platform-plan
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -86,6 +86,6 @@ jobs:
           result="$(bash scripts/nightly-gate.sh --watchdog)"
           echo "### Watchdog: \`$result\`" >> "$GITHUB_STEP_SUMMARY"
           if [ "$result" = "alert:missed-destroy" ]; then
-            echo "::error::The lab server is still running after the nightly destroy. Run 'down' or check the nightly runs."
+            echo "::error::The platform server is still running after the nightly destroy. Run 'down' or check the nightly runs."
             exit 1
           fi

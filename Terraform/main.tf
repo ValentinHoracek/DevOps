@@ -8,7 +8,7 @@ terraform {
     resource_group_name  = "rg-devops-tfstate"
     storage_account_name = "stdevopstfstate8836a5"
     container_name       = "tfstate"
-    key                  = "lab.tfstate"
+    key                  = "platform.tfstate"
     use_azuread_auth     = true
   }
 
@@ -26,7 +26,7 @@ provider "linode" {
 
 locals {
   tags = concat(
-    ["devops", "lab"],
+    ["devops", "platform"],
     var.keep_until == "" ? [] : ["keep-until-${var.keep_until}"],
   )
 }

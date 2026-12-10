@@ -38,7 +38,7 @@ az provider show -n Microsoft.Storage --query registrationState -o tsv   # Regis
 ## 2. Terraform state storage
 
 - **What:** resource group `rg-devops-tfstate` and storage account `stdevopstfstate8836a5` with container `tfstate`,
-  in Sweden Central. Terraform keeps its state in blob `lab.tfstate`.
+  in Sweden Central. Terraform keeps its state in blob `platform.tfstate`.
 - **Why manual:** Terraform cannot create the storage that holds its own state.
 - **Why Azure (not HCP Terraform):** GitHub signs in with OIDC, so no long-lived token is stored anywhere; locking is built in;
   versioning and soft delete give a backup. HCP Terraform, used before, reported unauthorized access on 2026-12-09.
@@ -95,8 +95,8 @@ az storage account show -n $SA --query allowSharedKeyAccess
 
 | App registration | Trusts (subject) | Role on container `tfstate` | Used by |
 |---|---|---|---|
-| `gh-devops-terraform` | `repo:ValentinHoracek/DevOps:environment:lab` | Storage Blob Data **Contributor** | apply, destroy, nightly destroy (`main` only) |
-| `gh-devops-terraform-plan` | `repo:ValentinHoracek/DevOps:environment:lab-plan` | Storage Blob Data **Reader** | plan on pull requests |
+| `gh-devops-terraform` | `repo:ValentinHoracek/DevOps:environment:platform` | Storage Blob Data **Contributor** | apply, destroy, nightly destroy (`main` only) |
+| `gh-devops-terraform-plan` | `repo:ValentinHoracek/DevOps:environment:platform-plan` | Storage Blob Data **Reader** | plan on pull requests |
 
 - **Why two:** pull requests run code that is not reviewed yet. The plan identity can read the state but never change it
   (plans run with `-lock=false`). Least privilege, same as the read-only Linode token for plans.
@@ -106,9 +106,9 @@ az storage account show -n $SA --query allowSharedKeyAccess
 APP_ID=$(az ad app create --display-name gh-devops-terraform --query appId -o tsv)
 az ad sp create --id $APP_ID
 az ad app federated-credential create --id $APP_ID --parameters '{
-  "name": "github-lab",
+  "name": "github-platform",
   "issuer": "https://token.actions.githubusercontent.com",
-  "subject": "repo:ValentinHoracek/DevOps:environment:lab",
+  "subject": "repo:ValentinHoracek/DevOps:environment:platform",
   "audiences": ["api://AzureADTokenExchange"]
 }'
 az role assignment create --assignee $APP_ID --role "Storage Blob Data Contributor" \
@@ -117,9 +117,9 @@ az role assignment create --assignee $APP_ID --role "Storage Blob Data Contribut
 PLAN_APP_ID=$(az ad app create --display-name gh-devops-terraform-plan --query appId -o tsv)
 az ad sp create --id $PLAN_APP_ID
 az ad app federated-credential create --id $PLAN_APP_ID --parameters '{
-  "name": "github-lab-plan",
+  "name": "github-platform-plan",
   "issuer": "https://token.actions.githubusercontent.com",
-  "subject": "repo:ValentinHoracek/DevOps:environment:lab-plan",
+  "subject": "repo:ValentinHoracek/DevOps:environment:platform-plan",
   "audiences": ["api://AzureADTokenExchange"]
 }'
 az role assignment create --assignee $PLAN_APP_ID --role "Storage Blob Data Reader" \
@@ -127,39 +127,41 @@ az role assignment create --assignee $PLAN_APP_ID --role "Storage Blob Data Read
 ```
 
 **Verified:**
-- `gh-devops-terraform`: one federated credential (`github-lab`), one role (Storage Blob Data Contributor, scope `/containers/tfstate`).
-- `gh-devops-terraform-plan`: one federated credential (`github-lab-plan`), one role (Storage Blob Data Reader).
+- `gh-devops-terraform`: one federated credential (`github-platform`), one role (Storage Blob Data Contributor, scope `/containers/tfstate`).
+- `gh-devops-terraform-plan`: one federated credential (`github-platform-plan`), one role (Storage Blob Data Reader).
 
 ## 5. Credentials
 
 - **What:** all credentials were created new on 2026-12-10; the old ones (Linode token, Cloudflare DNS token, SSH keys,
   HCP Terraform token) were revoked or deleted. The repository has **no repository secrets**: everything lives in two
   GitHub **environments**.
-- **Why environments:** `lab` is limited to the `main` branch, so only reviewed and merged code gets write access.
-  `lab-plan` has no branch rule (plans run on pull requests) and gets read-only credentials only.
+- **Renamed** from `lab` / `lab-plan` to `platform` / `platform-plan` on 2026-12-10 (new environments, Linode tokens and
+  federated credentials; the SSH key is the same, only its file name and comment changed).
+- **Why environments:** `platform` is limited to the `main` branch, so only reviewed and merged code gets write access.
+  `platform-plan` has no branch rule (plans run on pull requests) and gets read-only credentials only.
 
 | Environment | Deployment branches | Required reviewers |
 |---|---|---|
-| `lab` | `main` only | none ("up" from `main` needs no click; review happens in the PR) |
-| `lab-plan` | no restriction | none |
+| `platform` | `main` only | none ("up" from `main` needs no click; review happens in the PR) |
+| `platform-plan` | no restriction | none |
 
 | Name | Kind | Environment | Purpose / scope | Created | Expires | Renew |
 |---|---|---|---|---|---|---|
-| `AZURE_CLIENT_ID` | variable | `lab` | app `gh-devops-terraform` (state read/write) | 2026-12-10 | – | – |
-| `AZURE_CLIENT_ID` | variable | `lab-plan` | app `gh-devops-terraform-plan` (state read only) | 2026-12-10 | – | – |
+| `AZURE_CLIENT_ID` | variable | `platform` | app `gh-devops-terraform` (state read/write) | 2026-12-10 | – | – |
+| `AZURE_CLIENT_ID` | variable | `platform-plan` | app `gh-devops-terraform-plan` (state read only) | 2026-12-10 | – | – |
 | `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | variable | both | sign-in target (subscription `devops`) | 2026-12-10 | – | – |
-| `LAB_SSH_PUBLIC_KEY` | variable | both | public part of the lab SSH key, put on the server | 2026-12-10 | – | with the key |
-| `LAB_SSH_PRIVATE_KEY` | secret | `lab` | lab SSH key `devops_lab_ed25519` (ed25519, no passphrase: used by workflows), for Ansible from phase 2 | 2026-12-10 | – | new key: `ssh-keygen`, update both entries |
-| `LINODE_TOKEN` | secret | `lab` | Linode token `devops-lab`: Linodes read/write, Firewalls read/write, Events read only | 2026-12-10 | **2027-06-10** | Linode → API Tokens → create new, replace secret, revoke old |
-| `LINODE_TOKEN` | secret | `lab-plan` | Linode token `devops-lab-plan`: Linodes read only, Firewalls read only | 2026-12-10 | **2027-06-10** | same |
+| `SSH_PUBLIC_KEY` | variable | both | public part of the platform SSH key, put on the server | 2026-12-10 | – | with the key |
+| `SSH_PRIVATE_KEY` | secret | `platform` | platform SSH key `devops_platform_ed25519` (ed25519, no passphrase: used by workflows), for Ansible from phase 2 | 2026-12-10 | – | new key: `ssh-keygen`, update both entries |
+| `LINODE_TOKEN` | secret | `platform` | Linode token `devops-platform`: Linodes read/write, Firewalls read/write, Events read only | 2026-12-10 | **2027-06-10** | Linode → API Tokens → create new, replace secret, revoke old |
+| `LINODE_TOKEN` | secret | `platform-plan` | Linode token `devops-platform-plan`: Linodes read only, Firewalls read only | 2026-12-10 | **2027-06-10** | same |
 
 The Azure sign-in uses OIDC (section 4): there is no Azure secret to store or renew.
 
-The private SSH key also exists only on the owner's PC (`~/.ssh/devops_lab_ed25519`). If it is lost, create a new key;
+The private SSH key also exists only on the owner's PC (`~/.ssh/devops_platform_ed25519`). If it is lost, create a new key;
 nothing else depends on it.
 
 **Verified:** Settings → Secrets and variables → Actions shows "This repository has no secrets"; environment secrets:
-`LAB_SSH_PRIVATE_KEY` (`lab`), `LINODE_TOKEN` (`lab`), `LINODE_TOKEN` (`lab-plan`); 4 variables in each environment.
+`SSH_PRIVATE_KEY` (`platform`), `LINODE_TOKEN` (`platform`), `LINODE_TOKEN` (`platform-plan`); 4 variables in each environment.
 
 ## 6. Create the empty state file
 
@@ -175,7 +177,7 @@ terraform init
 ```
 
 Check: `az storage blob list --account-name stdevopstfstate8836a5 --container-name tfstate --auth-mode login --query "[].name" -o tsv`
-shows `lab.tfstate`. `down` keeps the file (with no resources in it), so this is needed only once.
+shows `platform.tfstate`. `down` keeps the file (with no resources in it), so this is needed only once.
 
 ## 7. Looking up the identifiers
 
@@ -183,8 +185,8 @@ They are not secret (nobody can sign in with them), but they stay out of this pu
 
 ```bash
 az account set --subscription devops
-az ad app list --display-name gh-devops-terraform      --query "[0].appId" -o tsv   # AZURE_CLIENT_ID for environment lab
-az ad app list --display-name gh-devops-terraform-plan --query "[0].appId" -o tsv   # AZURE_CLIENT_ID for environment lab-plan
+az ad app list --display-name gh-devops-terraform      --query "[0].appId" -o tsv   # AZURE_CLIENT_ID for environment platform
+az ad app list --display-name gh-devops-terraform-plan --query "[0].appId" -o tsv   # AZURE_CLIENT_ID for environment platform-plan
 az account show --query tenantId -o tsv                                              # AZURE_TENANT_ID
 az account show --query id -o tsv                                                    # AZURE_SUBSCRIPTION_ID
 ```

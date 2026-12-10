@@ -74,7 +74,7 @@ jobs:
     if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
     needs: checks
     runs-on: ubuntu-latest
-    environment: lab-plan
+    environment: platform-plan
     permissions:
       contents: read
       id-token: write
@@ -89,7 +89,7 @@ jobs:
       ARM_USE_OIDC: "true"
       TF_IN_AUTOMATION: "true"
       TF_VAR_linode_token: ${{ secrets.LINODE_TOKEN }}
-      TF_VAR_ssh_public_key: ${{ vars.LAB_SSH_PUBLIC_KEY }}
+      TF_VAR_ssh_public_key: ${{ vars.SSH_PUBLIC_KEY }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,7 +138,7 @@ jobs:
             const body = [
               marker,
               `### Terraform plan: ${status}`,
-              `Commit ${context.sha.substring(0, 7)}, read-only plan (environment \`lab-plan\`).`,
+              `Commit ${context.sha.substring(0, 7)}, read-only plan (environment \`platform-plan\`).`,
               '<details><summary>Show plan</summary>',
               '',
               '```',

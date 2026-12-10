@@ -1,7 +1,7 @@
 # DevOps
 
-An on-demand, throwaway lab on Linode: start it when I need a CI/CD and test environment, destroy it
-when I'm done, so it costs nothing while unused. It is also my learning and showcase project
+An on-demand platform on Linode: start it when I need CI/CD, deployment and monitoring for my applications,
+destroy it when I'm done, so it costs nothing while unused. It is also my learning and showcase project
 (Terraform, GitHub Actions, Ansible, and later Kubernetes with k3s, Helm, Jenkins, Argo CD and monitoring).
 
 **Phase 1 (now):** one small Ubuntu 24.04 server behind a Linode Cloud Firewall, created and destroyed
@@ -21,15 +21,15 @@ file, so a badge always shows the version the pipeline really runs. Renovate kee
 request: `versions.json`, the Terraform providers ([`Terraform/.terraform.lock.hcl`](Terraform/.terraform.lock.hcl))
 and the GitHub Actions (pinned to commit SHAs). Its pull requests get the read-only Terraform plan like any other.
 
-## How to run the lab
+## How to run the platform
 
 All from **Actions** in GitHub, on branch `main`.
 
 | I want to | Run | Notes |
 |---|---|---|
-| Start the lab | **up** | Creates the server and firewall. The run summary shows the server name and Linode ID |
+| Start the platform | **up** | Creates the server and firewall. The run summary shows the server name and Linode ID |
 | Start it and keep it overnight | **up**, tick *skip_tonight_destroy* | Skips only tonight's nightly destroy; the next night destroys it as usual |
-| Stop the lab now | **down** (mode `destroy`) | Destroys at once, also when the server is marked to keep tonight |
+| Stop the platform now | **down** (mode `destroy`) | Destroys at once, also when the server is marked to keep tonight |
 | Test the nightly logic | **down** (mode `simulate-nightly` or `simulate-watchdog`) | Optional *simulate_time* (Prague local time, e.g. `2026-12-11T02:30`) |
 
 The server's IP address is not in any log or summary (this repository and its run logs are public).
@@ -43,7 +43,7 @@ Find it in Linode Cloud Manager → Linodes. SSH is the only open inbound port.
   cannot leave a server running; the extra runs do nothing once the server is gone.
 - **Skip mark:** a tag `keep-until-<date>` on the server. "Tonight" means the current night before
   06:00 Prague and the coming night from 06:00.
-- **Starting at night:** if you start the lab between 02:00 and 05:59 Prague without ticking
+- **Starting at night:** if you start the platform between 02:00 and 05:59 Prague without ticking
   *skip_tonight_destroy*, the next hourly run destroys it.
 - **Watchdog:** daily at 11:00 UTC. The run fails (and GitHub emails you) if a server created before
   05:00 Prague today is still running without a skip mark.
@@ -64,7 +64,7 @@ A forgotten server costs at most $5 per month, and the nightly destroy and watch
 
 - **Run summary** of `up` / `down`: what was created or destroyed.
 - **Linode Cloud Manager:** the server (`devops-server`) and its firewall (`devops-server-fw`).
-- **Azure:** Terraform state in storage account `stdevopstfstate8836a5`, container `tfstate`, blob `lab.tfstate`
+- **Azure:** Terraform state in storage account `stdevopstfstate8836a5`, container `tfstate`, blob `platform.tfstate`
   (versioned, 14-day soft delete).
 
 ## Checks
