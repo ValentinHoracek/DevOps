@@ -15,6 +15,7 @@ Section 6 shows how to look them up.
 | 3 | Protection: versioning + soft delete | 2026-12-10 | ✅ |
 | 4 | GitHub → Azure sign-in (OIDC), two identities | 2026-12-10 | ✅ |
 | 5 | Credentials (Linode, SSH, GitHub environments) | 2026-12-10 | ✅ |
+| 6 | Create the empty state file | 2026-12-10 | ✅ |
 
 ---
 
@@ -160,7 +161,23 @@ nothing else depends on it.
 **Verified:** Settings → Secrets and variables → Actions shows "This repository has no secrets"; environment secrets:
 `LAB_SSH_PRIVATE_KEY` (`lab`), `LINODE_TOKEN` (`lab`), `LINODE_TOKEN` (`lab-plan`); 4 variables in each environment.
 
-## 6. Looking up the identifiers
+## 6. Create the empty state file
+
+The read-only plan identity (`gh-devops-terraform-plan`) cannot create the state file. Without it, the PR plan fails
+on `terraform init` with `403 AuthorizationPermissionMismatch` ... `404 The specified blob does not exist`.
+Create it once, as the owner (Storage Blob Data Contributor, section 2):
+
+```bash
+cd Terraform
+az login
+az account set --subscription devops
+terraform init
+```
+
+Check: `az storage blob list --account-name stdevopstfstate8836a5 --container-name tfstate --auth-mode login --query "[].name" -o tsv`
+shows `lab.tfstate`. `down` keeps the file (with no resources in it), so this is needed only once.
+
+## 7. Looking up the identifiers
 
 They are not secret (nobody can sign in with them), but they stay out of this public repository.
 
