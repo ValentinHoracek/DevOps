@@ -11,7 +11,7 @@ Normally it runs from GitHub Actions ("up" / "down"); running it locally is opti
 | `firewall.tf` | Cloud Firewall: inbound DROP except TCP 22; outbound DROP except TCP 80/443, DNS 53, NTP 123 |
 | `variables.tf` | Inputs (token, SSH key, server type, region, image, label, `keep_until`) |
 | `outputs.tf` | `server_ip`, `server_id`, `server_label`, `firewall_id` |
-| `.terraform.lock.hcl` | Exact provider version and checksums (updated by Dependabot) |
+| `.terraform.lock.hcl` | Exact provider version and checksums (updated by Renovate) |
 
 ## State
 

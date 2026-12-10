@@ -1,41 +1,80 @@
 # DevOps
 
+An on-demand, throwaway lab on Linode: start it when I need a CI/CD and test environment, destroy it
+when I'm done, so it costs nothing while unused. It is also my learning and showcase project
+(Terraform, GitHub Actions, Ansible, and later Kubernetes with k3s, Helm, Jenkins, Argo CD and monitoring).
+
+**Phase 1 (now):** one small Ubuntu 24.04 server behind a Linode Cloud Firewall, created and destroyed
+by GitHub Actions, with Terraform state in Azure and the nightly auto-destroy.
+
 ## Tools
 
 [![Terraform](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.terraform.version&label=Terraform&color=623CE4&logo=terraform)](https://www.terraform.io/)
 [![TFLint](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.tflint.version&label=TFLint&color=4F5D95&logo=terraform&logoColor=white)](https://github.com/terraform-linters/tflint)
 [![Checkov](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.checkov.version&label=Checkov&color=0C0C0C)](https://www.checkov.io/)
 [![actionlint](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.actionlint.version&label=actionlint&color=2088FF&logo=githubactions&logoColor=white)](https://github.com/rhysd/actionlint)
+[![ansible-core](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.ansible_core.version&label=ansible-core&color=EE0000&logo=ansible)](https://www.ansible.com/)
+[![ansible-lint](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.ansible_lint.version&label=ansible-lint&color=EE0000&logo=ansible)](https://github.com/ansible/ansible-lint)
 
-The badges read [`versions.json`](versions.json), the single source of tool versions: the workflows use the same file, so a badge always shows the version the pipeline really runs. Renovate updates it by pull request. Terraform provider versions are in [`Terraform/.terraform.lock.hcl`](Terraform/.terraform.lock.hcl) (updated by Dependabot).
+The badges read [`versions.json`](versions.json), the single source of tool versions: the workflows use the same
+file, so a badge always shows the version the pipeline really runs. Renovate keeps everything up to date by pull
+request: `versions.json`, the Terraform providers ([`Terraform/.terraform.lock.hcl`](Terraform/.terraform.lock.hcl))
+and the GitHub Actions (pinned to commit SHAs). Its pull requests get the read-only Terraform plan like any other.
 
-## Automatic actions
-### Terraform Quality Checks
-Check Terraform with
-- TFLint
-- Checkov
+## How to run the lab
 
-## Setup
-Run actions from GitHub.
-- Terraform Apply
-  - Creating new Linode server
-  - Creating DNS records in CloudFlare (Jenkins)
-- Terraform Destroy
-  - Deleting created Linode server
-  - Removing DNS record in CLoudFlare (Jenkins)
- 
-## Local
+All from **Actions** in GitHub, on branch `main`.
 
-Run commands from local pc.
+| I want to | Run | Notes |
+|---|---|---|
+| Start the lab | **up** | Creates the server and firewall. The run summary shows the server name and Linode ID |
+| Start it and keep it overnight | **up**, tick *skip_tonight_destroy* | Skips only tonight's nightly destroy; the next night destroys it as usual |
+| Stop the lab now | **down** (mode `destroy`) | Destroys at once, also when the server is marked to keep tonight |
+| Test the nightly logic | **down** (mode `simulate-nightly` or `simulate-watchdog`) | Optional *simulate_time* (Prague local time, e.g. `2026-12-11T02:30`) |
 
-`terraform init` Initialize working directory.
+The server's IP address is not in any log or summary (this repository and its run logs are public).
+Find it in Linode Cloud Manager → Linodes. SSH is the only open inbound port.
 
-`terraform plan` Preview changes.
+## What runs at night
 
-`terraform apply` Apply changes - create new resources.
+- **Nightly destroy:** `down` runs every hour from 00:00 to 04:00 UTC. It destroys the server only inside
+  **02:00–05:59 Prague time** (the hours shift between winter and summer time; the window does not),
+  and only if the server has no skip mark for tonight. Several runs per night, so one dropped run
+  cannot leave a server running; the extra runs do nothing once the server is gone.
+- **Skip mark:** a tag `keep-until-<date>` on the server. "Tonight" means the current night before
+  06:00 Prague and the coming night from 06:00.
+- **Starting at night:** if you start the lab between 02:00 and 05:59 Prague without ticking
+  *skip_tonight_destroy*, the next hourly run destroys it.
+- **Watchdog:** daily at 11:00 UTC. The run fails (and GitHub emails you) if a server created before
+  05:00 Prague today is still running without a skip mark.
+- **Limits of GitHub schedules:** scheduled runs can start late or be dropped when GitHub is busy, and in a
+  public repository they are disabled after 60 days without activity. **Linode Cloud Manager is the final check.**
 
-`terraform destroy` Remove changes - destroy new resources.
+## Cost
 
-Update code if Terraform Quality Check fails.
+| Item | Cost |
+|---|---|
+| Linode Nanode 1 GB (`g6-nanode-1`) | about $0.0075 per hour while it exists ($5 per month cap) |
+| Azure Storage for Terraform state | a few cents per month (budget alert at €5) |
+| GitHub Actions | free (public repository) |
 
-`terraform fmt` Format terraform code.
+A forgotten server costs at most $5 per month, and the nightly destroy and watchdog are there so that does not happen.
+
+## Where to see what exists
+
+- **Run summary** of `up` / `down`: what was created or destroyed.
+- **Linode Cloud Manager:** the server (`devops-server`) and its firewall (`devops-server-fw`).
+- **Azure:** Terraform state in storage account `stdevopstfstate8836a5`, container `tfstate`, blob `lab.tfstate`
+  (versioned, 14-day soft delete).
+
+## Checks
+
+On every push and pull request: Terraform checks (fmt, validate, TFLint, Checkov), Ansible checks
+(syntax, ansible-lint, Checkov) and workflow lint (actionlint). On pull requests, a read-only
+Terraform plan is posted as a PR comment.
+
+## More
+
+- [`bootstrap/README.md`](bootstrap/README.md): one-time Azure and GitHub setup (state storage, OIDC identities, credentials and their renewal)
+- [`Terraform/README.md`](Terraform/README.md): Terraform files, variables, running locally
+- [`Ansible/README.md`](Ansible/README.md): Ansible structure and checks
