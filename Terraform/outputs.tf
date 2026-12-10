@@ -1,9 +1,19 @@
-output "devops_ip" {
-  description = "Public IP of Linode instance"
+output "server_ip" {
+  description = "Public IPv4 address of the lab server"
   value       = one(linode_instance.devops_server.ipv4)
 }
 
-output "dns_record_name" {
-  description = "Cloudflare DNS record name"
-  value       = cloudflare_dns_record.jenkins.name
+output "server_id" {
+  description = "Linode ID of the lab server"
+  value       = linode_instance.devops_server.id
+}
+
+output "server_label" {
+  description = "Name of the lab server"
+  value       = linode_instance.devops_server.label
+}
+
+output "firewall_id" {
+  description = "ID of the Cloud Firewall attached to the lab server"
+  value       = linode_firewall.devops_server.id
 }

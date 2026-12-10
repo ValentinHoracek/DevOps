@@ -1,12 +1,15 @@
 terraform {
   required_version = ">= 1.12"
 
-  cloud {
-    organization = "valentin-horacek-devops"
-
-    workspaces {
-      name = "linode-devops"
-    }
+  # State lives in Azure Storage (see bootstrap/README.md).
+  # Sign-in: Entra ID only (access keys are disabled on the account).
+  # GitHub Actions sets ARM_USE_OIDC=true; locally `az login` is used.
+  backend "azurerm" {
+    resource_group_name  = "rg-devops-tfstate"
+    storage_account_name = "stdevopstfstate8836a5"
+    container_name       = "tfstate"
+    key                  = "lab.tfstate"
+    use_azuread_auth     = true
   }
 
   required_providers {
@@ -14,24 +17,25 @@ terraform {
       source  = "linode/linode"
       version = "~> 3.14.1"
     }
-    cloudflare = {
-      source  = "cloudflare/cloudflare"
-      version = "~> 5.7"
-    }
   }
-
 }
 
 provider "linode" {
-  token = var.linode_token # checkov:skip=CKV_LIN_1 "Token comes from env, not hardcoded"
+  token = var.linode_token
 }
 
-# Create a Linode
+locals {
+  tags = concat(
+    ["devops", "lab"],
+    var.keep_until == "" ? [] : ["keep-until-${var.keep_until}"],
+  )
+}
+
 resource "linode_instance" "devops_server" {
-  label           = "devops-server"
-  image           = "linode/ubuntu22.04"
-  region          = "eu-central"
-  type            = "g6-nanode-1"
+  label           = var.label
+  image           = var.image
+  region          = var.region
+  type            = var.server_type
   authorized_keys = [var.ssh_public_key]
-  tags            = ["devops", "ci-cd"]
+  tags            = local.tags
 }
