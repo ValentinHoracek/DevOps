@@ -1,0 +1,49 @@
+name: up
+
+# Starts the lab: creates the server and firewall. Phase 2 adds the Ansible step and k3s.
+on:
+  workflow_dispatch:
+    inputs:
+      skip_tonight_destroy:
+        description: Keep the server through tonight's nightly destroy (02:00-05:59 Prague)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    outputs:
+      keep_until: ${{ steps.keep.outputs.keep_until }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Date of the night to skip
+        id: keep
+        env:
+          SKIP: ${{ inputs.skip_tonight_destroy }}
+        run: |
+          if [ "$SKIP" = "true" ]; then
+            echo "keep_until=$(bash scripts/keep-until-date.sh)" >> "$GITHUB_OUTPUT"
+          else
+            echo "keep_until=" >> "$GITHUB_OUTPUT"
+          fi
+
+  apply:
+    name: Apply
+    needs: prepare
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/terraform-apply.yml
+    with:
+      keep_until: ${{ needs.prepare.outputs.keep_until }}
+    secrets: inherit
+
+  # Phase 2: Ansible job here (needs: apply), then k3s.
