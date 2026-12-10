@@ -14,7 +14,7 @@ Section 6 shows how to look them up.
 | 2 | Terraform state storage | 2026-12-10 | ✅ |
 | 3 | Protection: versioning + soft delete | 2026-12-10 | ✅ |
 | 4 | GitHub → Azure sign-in (OIDC), two identities | 2026-12-10 | ✅ |
-| 5 | Credentials (Linode, SSH, GitHub environments) | – | planned |
+| 5 | Credentials (Linode, SSH, GitHub environments) | 2026-12-10 | ✅ |
 
 ---
 
@@ -131,8 +131,34 @@ az role assignment create --assignee $PLAN_APP_ID --role "Storage Blob Data Read
 
 ## 5. Credentials
 
-To be filled in with the credentials step (Linode tokens, SSH key, GitHub environments `lab` and `lab-plan`):
-name, purpose, scope, where stored, created, expires, how to renew. No values.
+- **What:** all credentials were created new on 2026-12-10; the old ones (Linode token, Cloudflare DNS token, SSH keys,
+  HCP Terraform token) were revoked or deleted. The repository has **no repository secrets**: everything lives in two
+  GitHub **environments**.
+- **Why environments:** `lab` is limited to the `main` branch, so only reviewed and merged code gets write access.
+  `lab-plan` has no branch rule (plans run on pull requests) and gets read-only credentials only.
+
+| Environment | Deployment branches | Required reviewers |
+|---|---|---|
+| `lab` | `main` only | none ("up" from `main` needs no click; review happens in the PR) |
+| `lab-plan` | no restriction | none |
+
+| Name | Kind | Environment | Purpose / scope | Created | Expires | Renew |
+|---|---|---|---|---|---|---|
+| `AZURE_CLIENT_ID` | variable | `lab` | app `gh-devops-terraform` (state read/write) | 2026-12-10 | – | – |
+| `AZURE_CLIENT_ID` | variable | `lab-plan` | app `gh-devops-terraform-plan` (state read only) | 2026-12-10 | – | – |
+| `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | variable | both | sign-in target (subscription `devops`) | 2026-12-10 | – | – |
+| `LAB_SSH_PUBLIC_KEY` | variable | both | public part of the lab SSH key, put on the server | 2026-12-10 | – | with the key |
+| `LAB_SSH_PRIVATE_KEY` | secret | `lab` | lab SSH key `devops_lab_ed25519` (ed25519, no passphrase: used by workflows), for Ansible from phase 2 | 2026-12-10 | – | new key: `ssh-keygen`, update both entries |
+| `LINODE_TOKEN` | secret | `lab` | Linode token `devops-lab`: Linodes read/write, Firewalls read/write, Events read only | 2026-12-10 | **2027-06-10** | Linode → API Tokens → create new, replace secret, revoke old |
+| `LINODE_TOKEN` | secret | `lab-plan` | Linode token `devops-lab-plan`: Linodes read only, Firewalls read only | 2026-12-10 | **2027-06-10** | same |
+
+The Azure sign-in uses OIDC (section 4): there is no Azure secret to store or renew.
+
+The private SSH key also exists only on the owner's PC (`~/.ssh/devops_lab_ed25519`). If it is lost, create a new key;
+nothing else depends on it.
+
+**Verified:** Settings → Secrets and variables → Actions shows "This repository has no secrets"; environment secrets:
+`LAB_SSH_PRIVATE_KEY` (`lab`), `LINODE_TOKEN` (`lab`), `LINODE_TOKEN` (`lab-plan`); 4 variables in each environment.
 
 ## 6. Looking up the identifiers
 
