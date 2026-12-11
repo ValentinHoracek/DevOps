@@ -46,8 +46,9 @@ jobs:
       - name: Checkov
         env:
           CHECKOV_VERSION: ${{ steps.versions.outputs.checkov }}
+          CHECKOV_DIGEST: ${{ steps.versions.outputs.checkov_digest }}
         run: >
-          docker run --rm -v "$PWD":/data "bridgecrew/checkov:${CHECKOV_VERSION}"
+          docker run --rm -v "$PWD":/data "bridgecrew/checkov:${CHECKOV_VERSION}@${CHECKOV_DIGEST}"
           -d /data
           --framework ansible
           --compact --quiet

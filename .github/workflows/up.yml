@@ -82,14 +82,14 @@ jobs:
           cloudflared-version: ${{ steps.versions.outputs.cloudflared }}
           ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
-      # First boot (host name, user devops, cloudflared, tunnel) takes 1-2 minutes: retry for up to 5.
+      # First boot (package upgrade, host name, user devops, cloudflared, tunnel) takes 3-5 minutes: retry for up to 10.
       - name: Wait for the server
         env:
           HOST: ${{ steps.ssh.outputs.host }}
         run: |
           until os="$(ssh -o BatchMode=yes "$HOST" lsb_release -ds 2>/dev/null)"; do
-            if (( SECONDS > 300 )); then
-              echo "::error::Server not reachable through the tunnel after 5 min. Check first boot in Lish: /var/log/cloud-init-output.log"
+            if (( SECONDS > 600 )); then
+              echo "::error::Server not reachable through the tunnel after 10 min. Check first boot in Lish: /var/log/cloud-init-output.log"
               exit 1
             fi
             echo "Not reachable yet (${SECONDS}s), retrying in 15 s"

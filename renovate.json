@@ -24,6 +24,11 @@
       "description": "One PR per week for all Terraform providers",
       "matchManagers": ["terraform"],
       "groupName": "terraform-providers"
+    },
+    {
+      "description": "Container images: the version is the image tag as it is (some start with v), so Renovate finds the digest of that very tag",
+      "matchDatasources": ["docker"],
+      "extractVersion": "^(?<version>.+)$"
     }
   ],
   "minimumReleaseAge": "3 days",

@@ -4,18 +4,18 @@
 - name: Assert supported OS
   ansible.builtin.assert:
     that:
-      - ansible_distribution == "Ubuntu"
-      - ansible_distribution_major_version | int >= 22
-    fail_msg: "Unsupported OS: {{ ansible_distribution }} {{ ansible_distribution_version }}"
+      - ansible_facts["distribution"] == "Ubuntu"
+      - ansible_facts["distribution_major_version"] | int >= 22
+    fail_msg: "Unsupported OS: {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}"
 
+# No "apt upgrade" here: cloud-init upgrades everything at first boot, before the tunnel exists.
+# An upgrade through the tunnel can restart systemd-networkd and cut this SSH session.
 - name: Update apt cache
   ansible.builtin.apt:
     update_cache: true
     cache_valid_time: 3600
-
-- name: Upgrade system packages safely
-  ansible.builtin.apt:
-    upgrade: safe
+  # Fresh package lists are not a change to the server's setup (keeps a second "up" at changed=0)
+  changed_when: false
 
 - name: Install base packages
   ansible.builtin.apt:

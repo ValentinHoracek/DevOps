@@ -1,10 +1,16 @@
 #cloud-config
 # First boot of the platform server (Linode Metadata). Only a few things happen here:
-# the host name, the devops user and the tunnel. Everything else is done by Ansible, through the tunnel.
+# the host name, the package upgrade, the devops user and the tunnel. Everything else is done by Ansible, through the tunnel.
 
 # The Linode image names the machine "localhost"; k3s uses the host name as the node name
 hostname: ${hostname}
 preserve_hostname: false
+
+# All packages up to date before the tunnel exists: an upgrade can restart systemd-networkd, which would
+# cut an SSH session through the tunnel (seen 2026-12-11). Runs before runcmd. No reboot: the server lives
+# one day at most.
+package_update: true
+package_upgrade: true
 
 users:
   - name: devops

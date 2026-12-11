@@ -43,12 +43,14 @@ jobs:
       - name: TFLint
         env:
           TFLINT_VERSION: ${{ steps.versions.outputs.tflint }}
-        run: docker run --rm -v "$PWD":/data "ghcr.io/terraform-linters/tflint:v${TFLINT_VERSION}"
+          TFLINT_DIGEST: ${{ steps.versions.outputs.tflint_digest }}
+        run: docker run --rm -v "$PWD":/data "ghcr.io/terraform-linters/tflint:${TFLINT_VERSION}@${TFLINT_DIGEST}"
 
       - name: Checkov
         env:
           CHECKOV_VERSION: ${{ steps.versions.outputs.checkov }}
-        run: docker run --rm -v "$PWD":/data "bridgecrew/checkov:${CHECKOV_VERSION}" -d /data --compact --quiet
+          CHECKOV_DIGEST: ${{ steps.versions.outputs.checkov_digest }}
+        run: docker run --rm -v "$PWD":/data "bridgecrew/checkov:${CHECKOV_VERSION}@${CHECKOV_DIGEST}" -d /data --compact --quiet
 
   workflow-lint:
     name: Workflow lint
@@ -66,7 +68,12 @@ jobs:
       - name: actionlint
         env:
           ACTIONLINT_VERSION: ${{ steps.versions.outputs.actionlint }}
-        run: docker run --rm -v "$PWD":/repo -w /repo "rhysd/actionlint:${ACTIONLINT_VERSION}" -color
+          ACTIONLINT_DIGEST: ${{ steps.versions.outputs.actionlint_digest }}
+        run: docker run --rm -v "$PWD":/repo -w /repo "rhysd/actionlint:${ACTIONLINT_VERSION}@${ACTIONLINT_DIGEST}" -color
+
+      # Checkov and actionlint do not look inside "run:" scripts, so this catches images pinned by tag only
+      - name: Container images pinned by digest
+        run: bash scripts/check-image-pins.sh
 
   plan:
     name: Terraform plan
@@ -118,10 +125,13 @@ jobs:
       - name: Plan
         id: plan
         run: |
+          set -o pipefail
           set +e
           terraform plan -input=false -no-color -lock=false -detailed-exitcode > plan.txt 2>&1
           code=$?
           set -e
+          # Logs and PR comments are public: the server's IP addresses (from the state) become "[ip hidden]"
+          terraform show -json | python3 -I ../scripts/hide-ips.py plan.txt
           cat plan.txt
           echo "exitcode=$code" >> "$GITHUB_OUTPUT"
 

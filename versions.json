@@ -1,11 +1,11 @@
 {
   "terraform":    { "version": "1.17.3", "datasource": "github-releases", "depName": "hashicorp/terraform" },
-  "tflint":       { "version": "0.66.0", "datasource": "github-releases", "depName": "terraform-linters/tflint" },
-  "checkov":      { "version": "3.4.14", "datasource": "pypi", "depName": "checkov" },
-  "actionlint":   { "version": "1.7.12", "datasource": "github-releases", "depName": "rhysd/actionlint" },
+  "tflint":       { "version": "v0.66.0", "digest": "sha256:65b9944a9274c4989492c1d79998c2801664bf8a55fddb4bd3a9e6d73a006ddc", "datasource": "docker", "depName": "ghcr.io/terraform-linters/tflint" },
+  "checkov":      { "version": "3.4.14", "digest": "sha256:3f1d4443b31f76a125764803a786f1370a0fe84627d531e8890b7b5d35f73511", "datasource": "docker", "depName": "bridgecrew/checkov" },
+  "actionlint":   { "version": "1.7.12", "digest": "sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667", "datasource": "docker", "depName": "rhysd/actionlint" },
   "ansible_core": { "version": "2.22.1", "datasource": "pypi", "depName": "ansible-core" },
   "ansible_lint": { "version": "26.11.1", "datasource": "pypi", "depName": "ansible-lint" },
   "cloudflared":  { "version": "2026.12.0", "datasource": "github-releases", "depName": "cloudflare/cloudflared" },
   "k3s":          { "version": "1.37.3+k3s1", "datasource": "github-releases", "depName": "k3s-io/k3s" },
-  "whoami":       { "version": "1.12.0", "digest": "sha256:c4717a8d1f0134a7444e24f881160e033991f23027c6c5a9a3f8fd22e70d1d44", "datasource": "docker", "depName": "traefik/whoami" }
+  "whoami":       { "version": "v1.12.0", "digest": "sha256:c4717a8d1f0134a7444e24f881160e033991f23027c6c5a9a3f8fd22e70d1d44", "datasource": "docker", "depName": "traefik/whoami" }
 }
