@@ -4,8 +4,9 @@ An on-demand platform on Linode: start it when I need CI/CD, deployment and moni
 destroy it when I'm done, so it costs nothing while unused. It is also my learning and showcase project
 (Terraform, GitHub Actions, Ansible, and later Kubernetes with k3s, Helm, Jenkins, Argo CD and monitoring).
 
-**Phase 1 (now):** one small Ubuntu 24.04 server behind a Linode Cloud Firewall, created and destroyed
-by GitHub Actions, with Terraform state in Azure and the nightly auto-destroy.
+**Now:** one Ubuntu 24.04 server with **no open inbound port**. Every way in goes through Cloudflare Tunnel with
+my GitHub login in front. Created and destroyed by GitHub Actions, Terraform state in Azure, nightly auto-destroy.
+**Next:** hardening and k3s (Kubernetes) through the tunnel.
 
 ## Tools
 
@@ -15,6 +16,7 @@ by GitHub Actions, with Terraform state in Azure and the nightly auto-destroy.
 [![actionlint](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.actionlint.version&label=actionlint&color=2088FF&logo=githubactions&logoColor=white)](https://github.com/rhysd/actionlint)
 [![ansible-core](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.ansible_core.version&label=ansible-core&color=EE0000&logo=ansible)](https://www.ansible.com/)
 [![ansible-lint](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.ansible_lint.version&label=ansible-lint&color=EE0000&logo=ansible)](https://github.com/ansible/ansible-lint)
+[![cloudflared](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.cloudflared.version&label=cloudflared&color=F38020&logo=cloudflare&logoColor=white)](https://github.com/cloudflare/cloudflared)
 
 The badges read [`versions.json`](versions.json), the single source of tool versions: the workflows use the same
 file, so a badge always shows the version the pipeline really runs. Renovate keeps everything up to date by pull
@@ -27,13 +29,36 @@ All from **Actions** in GitHub, on branch `main`.
 
 | I want to | Run | Notes |
 |---|---|---|
-| Start the platform | **up** | Creates the server and firewall. The run summary shows the server name and Linode ID |
+| Start the platform | **up** | Creates the server, firewall, Cloudflare Tunnel and login, then checks SSH through the tunnel (about 3–5 min) |
 | Start it and keep it overnight | **up**, tick *skip_tonight_destroy* | Skips only tonight's nightly destroy; the next night destroys it as usual |
 | Stop the platform now | **down** (mode `destroy`) | Destroys at once, also when the server is marked to keep tonight |
 | Test the nightly logic | **down** (mode `simulate-nightly` or `simulate-watchdog`) | Optional *simulate_time* (Prague local time, e.g. `2026-12-11T02:30`) |
 
-The server's IP address is not in any log or summary (this repository and its run logs are public).
-Find it in Linode Cloud Manager → Linodes. SSH is the only open inbound port.
+## Connect to the server
+
+The server has no open inbound port. SSH goes through Cloudflare Tunnel; Cloudflare Access asks for the GitHub login
+first and lets in only my email. Everything Cloudflare (tunnel, `ssh.valentinhoracek.com`, login) exists only
+while the platform runs.
+
+One-time setup in WSL:
+
+```bash
+# cloudflared, same pinned version and checksum check as the server
+sudo bash scripts/install-cloudflared.sh "$(jq -r .cloudflared.version versions.json)"
+
+# ~/.ssh/config
+Host ssh.valentinhoracek.com
+  User devops
+  IdentityFile ~/.ssh/devops_platform_ed25519
+  ProxyCommand cloudflared access ssh --hostname %h
+```
+
+Then `ssh ssh.valentinhoracek.com`. The first time (and after 24 h) cloudflared prints a login link: open it,
+log in with GitHub, and the connection continues. Each `up` creates a new server, so SSH may warn that the host key
+changed: remove the old one with `ssh-keygen -R ssh.valentinhoracek.com`.
+
+**Emergency (tunnel or login broken):** Linode Cloud Manager → the server → power off → **Reset Root Password** →
+boot → **Launch LISH Console** → log in as root. The server has no password until you set one this way.
 
 ## What runs at night
 
@@ -54,16 +79,19 @@ Find it in Linode Cloud Manager → Linodes. SSH is the only open inbound port.
 
 | Item | Cost |
 |---|---|
-| Linode Nanode 1 GB (`g6-nanode-1`) | about $0.0075 per hour while it exists ($5 per month cap) |
+| Linode 2 GB (`g6-standard-1`) | about $0.018 per hour while it exists ($12 per month cap) |
 | Azure Storage for Terraform state | a few cents per month (budget alert at €5) |
+| Cloudflare Tunnel, Access (Zero Trust Free), DNS | free |
 | GitHub Actions | free (public repository) |
 
-A forgotten server costs at most $5 per month, and the nightly destroy and watchdog are there so that does not happen.
+A forgotten server costs at most $12 per month, and the nightly destroy and watchdog are there so that does not happen.
 
 ## Where to see what exists
 
 - **Run summary** of `up` / `down`: what was created or destroyed.
 - **Linode Cloud Manager:** the server (`devops-server`) and its firewall (`devops-server-fw`).
+- **Cloudflare:** Zero Trust → Networks → Tunnels (`devops-server`), Access → Applications (`devops-server-ssh`),
+  service token `devops-server-runner`; DNS record `ssh`.
 - **Azure:** Terraform state in storage account `stdevopstfstate8836a5`, container `tfstate`, blob `platform.tfstate`
   (versioned, 14-day soft delete).
 

@@ -1,16 +1,19 @@
 # Terraform
 
-Creates the platform server on Linode: one instance plus a Cloud Firewall (inbound: only SSH; outbound: allow-list).
+Creates the platform: a Linode server with a Cloud Firewall (no inbound ports; outbound allow-list), and the
+Cloudflare Tunnel, DNS record and Access login that are the only way in.
 Normally it runs from GitHub Actions ("up" / "down"); running it locally is optional.
 
 ## Files
 
 | File | Content |
 |---|---|
-| `main.tf` | Terraform settings, Azure state backend, Linode provider, the server |
-| `firewall.tf` | Cloud Firewall: inbound DROP except TCP 22; outbound DROP except TCP 80/443, DNS 53, NTP 123 |
-| `variables.tf` | Inputs (token, SSH key, server type, region, image, label, `keep_until`) |
-| `outputs.tf` | `server_ip`, `server_id`, `server_label`, `firewall_id` |
+| `main.tf` | Terraform settings, Azure state backend, providers, the server and its first-boot data |
+| `cloud-init.yaml.tftpl` | First boot: user `devops`, cloudflared (pinned, checksum checked via `scripts/install-cloudflared.sh`), the tunnel |
+| `cloudflare.tf` | Tunnel and its routing, DNS record `ssh`, service token for the runner, Access policies and application |
+| `firewall.tf` | Cloud Firewall: inbound DROP (no rules); outbound DROP except TCP 80/443, DNS 53, NTP 123, tunnel 7844 TCP/UDP |
+| `variables.tf` | Inputs (tokens, Cloudflare IDs, allowed email, SSH key, server type, region, image, label, `keep_until`) |
+| `outputs.tf` | `server_id`, `server_label`, `firewall_id`, `ssh_hostname`; `access_client_id` / `access_client_secret` (sensitive) |
 | `.terraform.lock.hcl` | Exact provider version and checksums (updated by Renovate) |
 
 ## State
@@ -25,7 +28,12 @@ Entra ID only: GitHub Actions uses OIDC, locally you use `az login`.
 |---|---|---|
 | `linode_token` | – | secret `LINODE_TOKEN` of the GitHub environment |
 | `ssh_public_key` | – | variable `SSH_PUBLIC_KEY` of the GitHub environment |
-| `server_type` | `g6-nanode-1` | – |
+| `cloudflare_api_token` | – | secret `CLOUDFLARE_API_TOKEN` |
+| `cloudflare_account_id`, `cloudflare_zone_id` | – | variables `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID` |
+| `access_github_idp_id` | – | variable `ACCESS_GITHUB_IDP_ID` |
+| `access_allowed_email` | – | secret `ACCESS_ALLOWED_EMAIL` |
+| `domain` | `valentinhoracek.com` | – |
+| `server_type` | `g6-standard-1` (2 GB) | – |
 | `region` | `eu-central` | – |
 | `image` | `linode/ubuntu24.04` | – |
 | `label` | `devops-server` | – |
@@ -33,7 +41,8 @@ Entra ID only: GitHub Actions uses OIDC, locally you use `az login`.
 
 ## Running locally (optional)
 
-You need the `Storage Blob Data Contributor` role on the state account (the owner has it) and a Linode token.
+You need the `Storage Blob Data Contributor` role on the state account (the owner has it), a Linode token and a
+Cloudflare token, plus the Cloudflare IDs and email as `TF_VAR_*` (names in the table above).
 
 ```bash
 az login
@@ -58,4 +67,5 @@ terraform init -backend=false && terraform validate
 ```
 
 No Checkov check is skipped. Outbound traffic is an allow-list instead of "allow all", so `CKV_LIN_6` passes.
-When something on the server needs a new outbound port, add a rule in `firewall.tf` (phase 2: Cloudflare Tunnel, port 7844).
+When something on the server needs a new outbound port, add a rule in `firewall.tf`.
+Inbound ports are never opened: new services get a host name in the tunnel instead (`cloudflare.tf`).

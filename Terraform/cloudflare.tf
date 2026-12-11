@@ -1,0 +1,101 @@
+# Cloudflare Tunnel and Access. Everything here is created by "up" and destroyed by "down".
+# Permanent (set up by hand, see bootstrap/README.md): the API tokens and the GitHub login method.
+
+# The tunnel: the server connects out to Cloudflare; nothing connects in.
+resource "cloudflare_zero_trust_tunnel_cloudflared" "server" {
+  account_id = var.cloudflare_account_id
+  name       = var.label
+  config_src = "cloudflare"
+}
+
+# Token the server's cloudflared uses to run this tunnel (passed in at first boot).
+data "cloudflare_zero_trust_tunnel_cloudflared_token" "server" {
+  account_id = var.cloudflare_account_id
+  tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.server.id
+}
+
+# Which host name goes where on the server. The last rule answers everything else with 404.
+resource "cloudflare_zero_trust_tunnel_cloudflared_config" "server" {
+  account_id = var.cloudflare_account_id
+  tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.server.id
+
+  config = {
+    ingress = [
+      {
+        hostname = local.ssh_hostname
+        service  = "ssh://localhost:22"
+      },
+      {
+        service = "http_status:404"
+      },
+    ]
+  }
+}
+
+resource "cloudflare_dns_record" "ssh" {
+  zone_id = var.cloudflare_zone_id
+  name    = local.ssh_hostname
+  type    = "CNAME"
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.server.id}.cfargotunnel.com"
+  proxied = true
+  ttl     = 1
+  comment = "DevOps platform: SSH through Cloudflare Tunnel (created by up, removed by down)"
+}
+
+# Login for machines: the GitHub runner uses it to reach SSH (Ansible). New at every up.
+resource "cloudflare_zero_trust_access_service_token" "runner" {
+  account_id = var.cloudflare_account_id
+  name       = "${var.label}-runner"
+}
+
+# Only the owner, logged in with GitHub.
+resource "cloudflare_zero_trust_access_policy" "owner" {
+  account_id = var.cloudflare_account_id
+  name       = "${var.label}-owner"
+  decision   = "allow"
+
+  include = [
+    {
+      email = {
+        email = var.access_allowed_email
+      }
+    },
+  ]
+}
+
+# The GitHub runner, with the service token above.
+resource "cloudflare_zero_trust_access_policy" "runner" {
+  account_id = var.cloudflare_account_id
+  name       = "${var.label}-runner"
+  decision   = "non_identity"
+
+  include = [
+    {
+      service_token = {
+        token_id = cloudflare_zero_trust_access_service_token.runner.id
+      }
+    },
+  ]
+}
+
+resource "cloudflare_zero_trust_access_application" "ssh" {
+  account_id                = var.cloudflare_account_id
+  name                      = "${var.label}-ssh"
+  domain                    = local.ssh_hostname
+  type                      = "self_hosted"
+  session_duration          = "24h"
+  allowed_idps              = [var.access_github_idp_id]
+  auto_redirect_to_identity = true
+  app_launcher_visible      = false
+
+  policies = [
+    {
+      id         = cloudflare_zero_trust_access_policy.owner.id
+      precedence = 1
+    },
+    {
+      id         = cloudflare_zero_trust_access_policy.runner.id
+      precedence = 2
+    },
+  ]
+}

@@ -9,10 +9,43 @@ variable "ssh_public_key" {
   type        = string
 }
 
-variable "server_type" {
-  description = "Linode plan of the platform server"
+variable "cloudflare_api_token" {
+  description = "Cloudflare API token (GitHub environment secret CLOUDFLARE_API_TOKEN)"
   type        = string
-  default     = "g6-nanode-1"
+  sensitive   = true
+}
+
+variable "cloudflare_account_id" {
+  description = "Cloudflare account ID (GitHub environment variable CLOUDFLARE_ACCOUNT_ID)"
+  type        = string
+}
+
+variable "cloudflare_zone_id" {
+  description = "Cloudflare zone ID of the domain (GitHub environment variable CLOUDFLARE_ZONE_ID)"
+  type        = string
+}
+
+variable "access_github_idp_id" {
+  description = "ID of the GitHub login method in Cloudflare Access (GitHub environment variable ACCESS_GITHUB_IDP_ID)"
+  type        = string
+}
+
+variable "access_allowed_email" {
+  description = "The only email allowed through Cloudflare Access (GitHub environment secret ACCESS_ALLOWED_EMAIL)"
+  type        = string
+  sensitive   = true
+}
+
+variable "domain" {
+  description = "Domain for the platform host names (ssh.<domain>, ...)"
+  type        = string
+  default     = "valentinhoracek.com"
+}
+
+variable "server_type" {
+  description = "Linode plan of the platform server (g6-standard-1 = Linode 2 GB)"
+  type        = string
+  default     = "g6-standard-1"
 }
 
 variable "region" {
@@ -28,7 +61,7 @@ variable "image" {
 }
 
 variable "label" {
-  description = "Name of the platform server"
+  description = "Name of the platform server (also used for the tunnel and Access objects)"
   type        = string
   default     = "devops-server"
 }

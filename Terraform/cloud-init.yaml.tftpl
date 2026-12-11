@@ -1,0 +1,23 @@
+#cloud-config
+# First boot of the platform server (Linode Metadata). Only two things happen here:
+# the devops user and the tunnel. Everything else is done by Ansible, through the tunnel.
+
+users:
+  - name: devops
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - ${ssh_public_key}
+
+write_files:
+  # Same script as scripts/install-cloudflared.sh in the repository
+  - path: /usr/local/sbin/install-cloudflared.sh
+    permissions: "0700"
+    encoding: b64
+    content: ${install_script_b64}
+
+runcmd:
+  - /usr/local/sbin/install-cloudflared.sh ${cloudflared_version}
+  - cloudflared service install ${tunnel_token}

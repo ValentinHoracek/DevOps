@@ -1,6 +1,6 @@
 name: up
 
-# Starts the platform: creates the server and firewall. Phase 2 adds the Ansible step and k3s.
+# Starts the platform: server, firewall, Cloudflare Tunnel and Access; then checks SSH through the tunnel.
 on:
   workflow_dispatch:
     inputs:
@@ -46,4 +46,55 @@ jobs:
       keep_until: ${{ needs.prepare.outputs.keep_until }}
     secrets: inherit
 
-  # Phase 2: Ansible job here (needs: apply), then k3s.
+  connection-test:
+    name: Connection test
+    needs: apply
+    runs-on: ubuntu-latest
+    environment: platform
+    concurrency:
+      group: platform
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+      TF_IN_AUTOMATION: "true"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read tool versions
+        id: versions
+        uses: ./.github/actions/tool-versions
+
+      - name: SSH through the tunnel
+        id: ssh
+        uses: ./.github/actions/tunnel-ssh
+        with:
+          terraform-version: ${{ steps.versions.outputs.terraform }}
+          cloudflared-version: ${{ steps.versions.outputs.cloudflared }}
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      # First boot (user devops, cloudflared, tunnel) takes 1-2 minutes: retry for up to 5.
+      - name: Wait for the server
+        env:
+          HOST: ${{ steps.ssh.outputs.host }}
+        run: |
+          until os="$(ssh -o BatchMode=yes "$HOST" lsb_release -ds 2>/dev/null)"; do
+            if (( SECONDS > 300 )); then
+              echo "::error::Server not reachable through the tunnel after 5 min. Check first boot in Lish: /var/log/cloud-init-output.log"
+              exit 1
+            fi
+            echo "Not reachable yet (${SECONDS}s), retrying in 15 s"
+            sleep 15
+          done
+          echo "Connected: $os"
+          echo "### SSH through the tunnel works: $os" >> "$GITHUB_STEP_SUMMARY"
+
+  # PR 2: Ansible (hardening, k3s) replaces the connection test.
