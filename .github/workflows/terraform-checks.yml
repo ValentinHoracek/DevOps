@@ -125,10 +125,13 @@ jobs:
       - name: Plan
         id: plan
         run: |
+          set -o pipefail
           set +e
           terraform plan -input=false -no-color -lock=false -detailed-exitcode > plan.txt 2>&1
           code=$?
           set -e
+          # Logs and PR comments are public: the server's IP addresses (from the state) become "[ip hidden]"
+          terraform show -json | python3 -I ../scripts/hide-ips.py plan.txt
           cat plan.txt
           echo "exitcode=$code" >> "$GITHUB_OUTPUT"
 

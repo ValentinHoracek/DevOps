@@ -59,10 +59,14 @@ jobs:
       - name: Plan destroy
         id: plan
         run: |
+          set -o pipefail
           set +e
-          terraform plan -destroy -input=false -no-color -detailed-exitcode -out=tfplan
+          terraform plan -destroy -input=false -no-color -detailed-exitcode -out=tfplan > plan.txt 2>&1
           code=$?
           set -e
+          # Logs and PR comments are public: the server's IP addresses (from the state) become "[ip hidden]"
+          terraform show -json | python3 -I ../scripts/hide-ips.py plan.txt
+          cat plan.txt
           if [ "$code" -eq 1 ]; then exit 1; fi
           echo "exitcode=$code" >> "$GITHUB_OUTPUT"
 
