@@ -9,7 +9,7 @@ Normally it runs from GitHub Actions ("up" / "down"); running it locally is opti
 | File | Content |
 |---|---|
 | `main.tf` | Terraform settings, Azure state backend, providers, the server and its first-boot data |
-| `cloud-init.yaml.tftpl` | First boot: host name, user `devops`, cloudflared (pinned, checksum checked via `scripts/install-cloudflared.sh`), the tunnel |
+| `cloud-init.yaml.tftpl` | First boot: host name, package upgrade, user `devops`, cloudflared (pinned, checksum checked via `scripts/install-cloudflared.sh`), the tunnel |
 | `cloudflare.tf` | Tunnel and its routing (`ssh`, `k8s`, `whoami`, all to `127.0.0.1`), DNS records, service token for the runner, Access policies and applications |
 | `firewall.tf` | Cloud Firewall: inbound DROP (no rules); outbound DROP except TCP 80/443, DNS 53, NTP 123, tunnel 7844 TCP/UDP |
 | `variables.tf` | Inputs (tokens, Cloudflare IDs, allowed email, SSH key, server type, region, image, label, `keep_until`) |

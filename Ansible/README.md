@@ -10,7 +10,7 @@ Cloudflare Tunnel: the server has no open inbound port. Running it again changes
 | `ansible.cfg` | Inventory, roles path, pipelining (fewer round trips through the tunnel) |
 | `inventories/platform/` | The only host `ssh.valentinhoracek.com` (user `devops`); `group_vars`: timezone, domain |
 | `playbooks/bootstrap.yml` | Applies roles `base` and `k3s` |
-| `roles/base/` | OS check and packages, timezone; SSH hardening; automatic security updates |
+| `roles/base/` | OS check, base packages, timezone; SSH hardening; automatic security updates (the full upgrade runs at first boot, in cloud-init) |
 | `roles/k3s/` | k3s (pinned version, secrets encryption), kubeconfig for `devops`, whoami test page |
 
 ## What it does
