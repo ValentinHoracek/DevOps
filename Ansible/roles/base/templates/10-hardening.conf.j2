@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+# Read before the rest of sshd_config (first value wins), so these settings win over the image defaults.
+
+ListenAddress 127.0.0.1
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no

@@ -30,3 +30,13 @@
       - htop
       - jq
     state: present
+
+- name: Read the current timezone
+  ansible.builtin.command: timedatectl show --property=Timezone --value
+  register: base_timezone
+  changed_when: false
+
+- name: Set the timezone
+  ansible.builtin.command: timedatectl set-timezone {{ timezone }}
+  when: base_timezone.stdout != timezone
+  changed_when: true

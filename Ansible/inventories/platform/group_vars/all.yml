@@ -1,0 +1,5 @@
+---
+# inventories/platform/group_vars/all.yml
+
+timezone: Europe/Prague
+domain: valentinhoracek.com

@@ -1,6 +1,7 @@
 name: up
 
-# Starts the platform: server, firewall, Cloudflare Tunnel and Access; then checks SSH through the tunnel.
+# Starts the platform: server, firewall, Cloudflare Tunnel and Access; then configures the server through
+# the tunnel with Ansible (hardening, k3s, whoami test page).
 on:
   workflow_dispatch:
     inputs:
@@ -46,8 +47,8 @@ jobs:
       keep_until: ${{ needs.prepare.outputs.keep_until }}
     secrets: inherit
 
-  connection-test:
-    name: Connection test
+  configure:
+    name: Configure
     needs: apply
     runs-on: ubuntu-latest
     environment: platform
@@ -81,7 +82,7 @@ jobs:
           cloudflared-version: ${{ steps.versions.outputs.cloudflared }}
           ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
-      # First boot (user devops, cloudflared, tunnel) takes 1-2 minutes: retry for up to 5.
+      # First boot (host name, user devops, cloudflared, tunnel) takes 1-2 minutes: retry for up to 5.
       - name: Wait for the server
         env:
           HOST: ${{ steps.ssh.outputs.host }}
@@ -95,6 +96,46 @@ jobs:
             sleep 15
           done
           echo "Connected: $os"
-          echo "### SSH through the tunnel works: $os" >> "$GITHUB_STEP_SUMMARY"
 
-  # PR 2: Ansible (hardening, k3s) replaces the connection test.
+      # ansible-core needs Python 3.13 or newer
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install Ansible
+        env:
+          ANSIBLE_CORE_VERSION: ${{ steps.versions.outputs.ansible_core }}
+        run: python -m pip install --quiet "ansible-core==${ANSIBLE_CORE_VERSION}"
+
+      # Hardening, k3s and the whoami test page, through the tunnel. Running it again changes nothing.
+      - name: Run Ansible
+        working-directory: Ansible
+        env:
+          K3S_VERSION: ${{ steps.versions.outputs.k3s }}
+          WHOAMI_VERSION: ${{ steps.versions.outputs.whoami }}
+          WHOAMI_DIGEST: ${{ steps.versions.outputs.whoami_digest }}
+        run: |
+          set -o pipefail
+          ansible-playbook playbooks/bootstrap.yml \
+            -e "k3s_version=${K3S_VERSION}" \
+            -e "whoami_version=${WHOAMI_VERSION}" \
+            -e "whoami_digest=${WHOAMI_DIGEST}" \
+            | tee "${RUNNER_TEMP}/ansible.log"
+
+      - name: Summary
+        if: ${{ !cancelled() }}
+        env:
+          HOST: ${{ steps.ssh.outputs.host }}
+        run: |
+          recap="$(grep -E 'ok=[0-9]+ ' "${RUNNER_TEMP}/ansible.log" 2>/dev/null | sed -E 's/^[^:]+: *//' || true)"
+          domain="${HOST#ssh.}"
+          {
+            echo "### Configure"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Ansible | \`${recap:-no recap, see the log}\` |"
+            echo "| SSH | \`ssh ${HOST}\` |"
+            echo "| Kubernetes API | k8s.${domain} (cloudflared access tcp, see README) |"
+            echo "| Test page | https://whoami.${domain} |"
+          } >> "$GITHUB_STEP_SUMMARY"

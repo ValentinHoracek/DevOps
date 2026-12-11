@@ -1,0 +1,7 @@
+---
+# roles/k3s/defaults/main.yml
+# k3s_version, whoami_version and whoami_digest have no default: they come from versions.json (extra vars).
+
+k3s_user: devops
+k3s_install_script: /usr/local/lib/k3s-install.sh
+k3s_manifests_dir: /var/lib/rancher/k3s/server/manifests

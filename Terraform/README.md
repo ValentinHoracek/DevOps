@@ -1,7 +1,7 @@
 # Terraform
 
 Creates the platform: a Linode server with a Cloud Firewall (no inbound ports; outbound allow-list), and the
-Cloudflare Tunnel, DNS record and Access login that are the only way in.
+Cloudflare Tunnel, DNS records and Access logins that are the only way in (SSH, Kubernetes API, test page).
 Normally it runs from GitHub Actions ("up" / "down"); running it locally is optional.
 
 ## Files
@@ -9,11 +9,11 @@ Normally it runs from GitHub Actions ("up" / "down"); running it locally is opti
 | File | Content |
 |---|---|
 | `main.tf` | Terraform settings, Azure state backend, providers, the server and its first-boot data |
-| `cloud-init.yaml.tftpl` | First boot: user `devops`, cloudflared (pinned, checksum checked via `scripts/install-cloudflared.sh`), the tunnel |
-| `cloudflare.tf` | Tunnel and its routing, DNS record `ssh`, service token for the runner, Access policies and application |
+| `cloud-init.yaml.tftpl` | First boot: host name, user `devops`, cloudflared (pinned, checksum checked via `scripts/install-cloudflared.sh`), the tunnel |
+| `cloudflare.tf` | Tunnel and its routing (`ssh`, `k8s`, `whoami`, all to `127.0.0.1`), DNS records, service token for the runner, Access policies and applications |
 | `firewall.tf` | Cloud Firewall: inbound DROP (no rules); outbound DROP except TCP 80/443, DNS 53, NTP 123, tunnel 7844 TCP/UDP |
 | `variables.tf` | Inputs (tokens, Cloudflare IDs, allowed email, SSH key, server type, region, image, label, `keep_until`) |
-| `outputs.tf` | `server_id`, `server_label`, `firewall_id`, `ssh_hostname`; `access_client_id` / `access_client_secret` (sensitive) |
+| `outputs.tf` | `server_id`, `server_label`, `firewall_id`, `ssh_hostname`, `k8s_hostname`, `whoami_hostname`; `access_client_id` / `access_client_secret` (sensitive) |
 | `.terraform.lock.hcl` | Exact provider version and checksums (updated by Renovate) |
 
 ## State

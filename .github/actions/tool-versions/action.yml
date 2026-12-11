@@ -23,6 +23,15 @@ outputs:
   cloudflared:
     description: cloudflared version (GitHub release tag)
     value: ${{ steps.read.outputs.cloudflared }}
+  k3s:
+    description: k3s version (without "v", e.g. 1.37.3+k3s1)
+    value: ${{ steps.read.outputs.k3s }}
+  whoami:
+    description: traefik/whoami image version (without "v")
+    value: ${{ steps.read.outputs.whoami }}
+  whoami_digest:
+    description: traefik/whoami image digest (sha256:…), pinned together with the version
+    value: ${{ steps.read.outputs.whoami_digest }}
 
 runs:
   using: composite
@@ -32,7 +41,7 @@ runs:
       run: |
         set -euo pipefail
         file="${GITHUB_WORKSPACE}/versions.json"
-        for tool in terraform tflint checkov actionlint ansible_core ansible_lint cloudflared; do
+        for tool in terraform tflint checkov actionlint ansible_core ansible_lint cloudflared k3s whoami; do
           version="$(jq -r --arg t "$tool" '.[$t].version // empty' "$file")"
           if [[ -z "$version" ]]; then
             echo "::error file=versions.json::No version for '$tool'"
@@ -40,3 +49,9 @@ runs:
           fi
           echo "$tool=$version" >> "$GITHUB_OUTPUT"
         done
+        digest="$(jq -r '.whoami.digest // empty' "$file")"
+        if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+          echo "::error file=versions.json::No valid digest for 'whoami'"
+          exit 1
+        fi
+        echo "whoami_digest=$digest" >> "$GITHUB_OUTPUT"
