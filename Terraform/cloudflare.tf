@@ -1,17 +1,28 @@
 # Cloudflare Tunnel and Access. Everything here is created by "up" and destroyed by "down".
 # Permanent (set up by hand, see bootstrap/README.md): the API tokens and the GitHub login method.
 
-# The tunnel: the server connects out to Cloudflare; nothing connects in.
-resource "cloudflare_zero_trust_tunnel_cloudflared" "server" {
-  account_id = var.cloudflare_account_id
-  name       = var.label
-  config_src = "cloudflare"
+# The tunnel's secret, made here (new at every up, kept only in the private state).
+resource "random_bytes" "tunnel_secret" {
+  length = 32
 }
 
-# Token the server's cloudflared uses to run this tunnel (passed in at first boot).
-data "cloudflare_zero_trust_tunnel_cloudflared_token" "server" {
-  account_id = var.cloudflare_account_id
-  tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.server.id
+# The tunnel: the server connects out to Cloudflare; nothing connects in.
+resource "cloudflare_zero_trust_tunnel_cloudflared" "server" {
+  account_id    = var.cloudflare_account_id
+  name          = var.label
+  config_src    = "cloudflare"
+  tunnel_secret = random_bytes.tunnel_secret.base64
+}
+
+# Token the server's cloudflared uses to run this tunnel (passed in at first boot). Built here from
+# account, tunnel and secret, the same format Cloudflare uses: reading it from the API needs edit rights,
+# which the read-only PR plan does not have.
+locals {
+  tunnel_token = base64encode(jsonencode({
+    a = var.cloudflare_account_id
+    t = cloudflare_zero_trust_tunnel_cloudflared.server.id
+    s = random_bytes.tunnel_secret.base64
+  }))
 }
 
 # Which host name goes where on the server. The last rule answers everything else with 404.
