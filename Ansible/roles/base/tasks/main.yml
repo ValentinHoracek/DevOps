@@ -3,3 +3,9 @@
 
 - name: Prepare the operating system
   ansible.builtin.import_tasks: os.yml
+
+- name: Harden SSH
+  ansible.builtin.import_tasks: ssh.yml
+
+- name: Turn on automatic security updates
+  ansible.builtin.import_tasks: updates.yml

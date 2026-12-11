@@ -1,9 +1,12 @@
 ---
 # playbooks/bootstrap.yml
+# Runs in the "up" job Configure, through the tunnel. Needs extra vars k3s_version, whoami_version and
+# whoami_digest (from versions.json).
 
-- name: Bootstrap DevOps server
+- name: Bootstrap the platform server
   hosts: all
   become: true
   gather_facts: true
   roles:
     - base
+    - k3s

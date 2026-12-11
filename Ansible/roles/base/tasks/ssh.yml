@@ -1,0 +1,25 @@
+---
+# roles/base/tasks/ssh.yml
+# sshd listens only on 127.0.0.1: the tunnel (cloudflared on this server) is the only client.
+# Ubuntu 24.04 starts sshd through ssh.socket; a systemd generator builds the socket's
+# addresses from ListenAddress, so the handlers reload systemd and restart the socket too.
+# Open sessions (also this Ansible connection) survive the restart: ssh.service has KillMode=process.
+
+# An enabled socket has this link (systemctl enable creates it)
+- name: Check whether sshd is started by ssh.socket
+  ansible.builtin.stat:
+    path: /etc/systemd/system/sockets.target.wants/ssh.socket
+  register: base_ssh_socket
+
+- name: Write the sshd hardening settings
+  ansible.builtin.template:
+    src: 10-hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/10-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Restart sshd
+
+- name: Apply sshd changes now
+  ansible.builtin.meta: flush_handlers

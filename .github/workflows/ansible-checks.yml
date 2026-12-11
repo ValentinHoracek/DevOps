@@ -38,7 +38,7 @@ jobs:
         run: python -m pip install --quiet "ansible-core==${ANSIBLE_CORE_VERSION}" "ansible-lint==${ANSIBLE_LINT_VERSION}"
 
       - name: Syntax check
-        run: ansible-playbook playbooks/bootstrap.yml --syntax-check -i inventories/devops/hosts.yml
+        run: ansible-playbook playbooks/bootstrap.yml --syntax-check -i inventories/platform/hosts.yml
 
       - name: ansible-lint
         run: ansible-lint .

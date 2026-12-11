@@ -39,8 +39,10 @@ locals {
   )
 
   # Tool versions: versions.json is the single source (also used by the workflows and Renovate).
-  versions     = jsondecode(file("${path.module}/../versions.json"))
-  ssh_hostname = "ssh.${var.domain}"
+  versions        = jsondecode(file("${path.module}/../versions.json"))
+  ssh_hostname    = "ssh.${var.domain}"
+  k8s_hostname    = "k8s.${var.domain}"
+  whoami_hostname = "whoami.${var.domain}"
 }
 
 resource "linode_instance" "devops_server" {
@@ -56,6 +58,7 @@ resource "linode_instance" "devops_server" {
   # Contains the tunnel token, so Terraform treats it as sensitive.
   metadata {
     user_data = base64encode(templatefile("${path.module}/cloud-init.yaml.tftpl", {
+      hostname            = var.label
       ssh_public_key      = var.ssh_public_key
       tunnel_token        = data.cloudflare_zero_trust_tunnel_cloudflared_token.server.token
       cloudflared_version = local.versions.cloudflared.version

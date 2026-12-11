@@ -15,6 +15,8 @@ data "cloudflare_zero_trust_tunnel_cloudflared_token" "server" {
 }
 
 # Which host name goes where on the server. The last rule answers everything else with 404.
+# Targets use 127.0.0.1, not localhost: sshd listens only on 127.0.0.1 (Ansible), and localhost
+# could resolve to ::1 first.
 resource "cloudflare_zero_trust_tunnel_cloudflared_config" "server" {
   account_id = var.cloudflare_account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.server.id
@@ -23,7 +25,19 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "server" {
     ingress = [
       {
         hostname = local.ssh_hostname
-        service  = "ssh://localhost:22"
+        service  = "ssh://127.0.0.1:22"
+      },
+      {
+        hostname = local.k8s_hostname
+        service  = "tcp://127.0.0.1:6443"
+      },
+      {
+        # Traefik (k3s) chooses the app by the Host header
+        hostname = local.whoami_hostname
+        service  = "http://127.0.0.1:80"
+        origin_request = {
+          http_host_header = local.whoami_hostname
+        }
       },
       {
         service = "http_status:404"
@@ -40,6 +54,26 @@ resource "cloudflare_dns_record" "ssh" {
   proxied = true
   ttl     = 1
   comment = "DevOps platform: SSH through Cloudflare Tunnel (created by up, removed by down)"
+}
+
+resource "cloudflare_dns_record" "k8s" {
+  zone_id = var.cloudflare_zone_id
+  name    = local.k8s_hostname
+  type    = "CNAME"
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.server.id}.cfargotunnel.com"
+  proxied = true
+  ttl     = 1
+  comment = "DevOps platform: Kubernetes API through Cloudflare Tunnel (created by up, removed by down)"
+}
+
+resource "cloudflare_dns_record" "whoami" {
+  zone_id = var.cloudflare_zone_id
+  name    = local.whoami_hostname
+  type    = "CNAME"
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.server.id}.cfargotunnel.com"
+  proxied = true
+  ttl     = 1
+  comment = "DevOps platform: whoami test page through Cloudflare Tunnel (created by up, removed by down)"
 }
 
 # Login for machines: the GitHub runner uses it to reach SSH (Ansible). New at every up.
@@ -96,6 +130,44 @@ resource "cloudflare_zero_trust_access_application" "ssh" {
     {
       id         = cloudflare_zero_trust_access_policy.runner.id
       precedence = 2
+    },
+  ]
+}
+
+# Kubernetes API: owner only. No service token until a pipeline needs the cluster.
+resource "cloudflare_zero_trust_access_application" "k8s" {
+  account_id                = var.cloudflare_account_id
+  name                      = "${var.label}-k8s"
+  domain                    = local.k8s_hostname
+  type                      = "self_hosted"
+  session_duration          = "24h"
+  allowed_idps              = [var.access_github_idp_id]
+  auto_redirect_to_identity = true
+  app_launcher_visible      = false
+
+  policies = [
+    {
+      id         = cloudflare_zero_trust_access_policy.owner.id
+      precedence = 1
+    },
+  ]
+}
+
+# whoami test page: owner only.
+resource "cloudflare_zero_trust_access_application" "whoami" {
+  account_id                = var.cloudflare_account_id
+  name                      = "${var.label}-whoami"
+  domain                    = local.whoami_hostname
+  type                      = "self_hosted"
+  session_duration          = "24h"
+  allowed_idps              = [var.access_github_idp_id]
+  auto_redirect_to_identity = true
+  app_launcher_visible      = false
+
+  policies = [
+    {
+      id         = cloudflare_zero_trust_access_policy.owner.id
+      precedence = 1
     },
   ]
 }

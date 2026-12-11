@@ -4,9 +4,10 @@ An on-demand platform on Linode: start it when I need CI/CD, deployment and moni
 destroy it when I'm done, so it costs nothing while unused. It is also my learning and showcase project
 (Terraform, GitHub Actions, Ansible, and later Kubernetes with k3s, Helm, Jenkins, Argo CD and monitoring).
 
-**Now:** one Ubuntu 24.04 server with **no open inbound port**. Every way in goes through Cloudflare Tunnel with
-my GitHub login in front. Created and destroyed by GitHub Actions, Terraform state in Azure, nightly auto-destroy.
-**Next:** hardening and k3s (Kubernetes) through the tunnel.
+**Now:** one hardened Ubuntu 24.04 server running an empty k3s (Kubernetes) cluster and a test page, with
+**no open inbound port**. Every way in (SSH, Kubernetes API, web) goes through Cloudflare Tunnel with my GitHub login
+in front. Created and destroyed by GitHub Actions, configured by Ansible, Terraform state in Azure, nightly
+auto-destroy. **Next:** deploy my applications with Helm and Argo CD.
 
 ## Tools
 
@@ -17,6 +18,8 @@ my GitHub login in front. Created and destroyed by GitHub Actions, Terraform sta
 [![ansible-core](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.ansible_core.version&label=ansible-core&color=EE0000&logo=ansible)](https://www.ansible.com/)
 [![ansible-lint](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.ansible_lint.version&label=ansible-lint&color=EE0000&logo=ansible)](https://github.com/ansible/ansible-lint)
 [![cloudflared](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.cloudflared.version&label=cloudflared&color=F38020&logo=cloudflare&logoColor=white)](https://github.com/cloudflare/cloudflared)
+[![k3s](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.k3s.version&label=k3s&color=FFC61C&logo=k3s&logoColor=black)](https://k3s.io/)
+[![whoami](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.whoami.version&label=whoami&color=24A1C1&logo=traefikproxy&logoColor=white)](https://github.com/traefik/whoami)
 
 The badges read [`versions.json`](versions.json), the single source of tool versions: the workflows use the same
 file, so a badge always shows the version the pipeline really runs. Renovate keeps everything up to date by pull
@@ -29,7 +32,7 @@ All from **Actions** in GitHub, on branch `main`.
 
 | I want to | Run | Notes |
 |---|---|---|
-| Start the platform | **up** | Creates the server, firewall, Cloudflare Tunnel and login, then checks SSH through the tunnel (about 3–5 min) |
+| Start the platform | **up** | Creates the server, firewall, Cloudflare Tunnel and login; then Ansible hardens the server and installs k3s and the test page (about 5–8 min) |
 | Start it and keep it overnight | **up**, tick *skip_tonight_destroy* | Skips only tonight's nightly destroy; the next night destroys it as usual |
 | Stop the platform now | **down** (mode `destroy`) | Destroys at once, also when the server is marked to keep tonight |
 | Test the nightly logic | **down** (mode `simulate-nightly` or `simulate-watchdog`) | Optional *simulate_time* (Prague local time, e.g. `2026-12-11T02:30`) |
@@ -37,8 +40,13 @@ All from **Actions** in GitHub, on branch `main`.
 ## Connect to the server
 
 The server has no open inbound port. SSH goes through Cloudflare Tunnel; Cloudflare Access asks for the GitHub login
-first and lets in only my email. Everything Cloudflare (tunnel, `ssh.valentinhoracek.com`, login) exists only
-while the platform runs.
+first and lets in only my email. Everything Cloudflare (tunnel, host names, login) exists only while the platform runs.
+
+| Host name | What | Who |
+|---|---|---|
+| `ssh.valentinhoracek.com` | SSH as `devops` | me (GitHub login) and the GitHub runner (service token) |
+| `k8s.valentinhoracek.com` | Kubernetes API | me |
+| `whoami.valentinhoracek.com` | test page (k3s → Traefik → whoami) | me |
 
 One-time setup in WSL:
 
@@ -57,7 +65,32 @@ Then `ssh ssh.valentinhoracek.com`. The first time (and after 24 h) cloudflared 
 log in with GitHub, and the connection continues. Each `up` creates a new server, so SSH may warn that the host key
 changed: remove the old one with `ssh-keygen -R ssh.valentinhoracek.com`.
 
-**Emergency (tunnel or login broken):** Linode Cloud Manager → the server → power off → **Reset Root Password** →
+### kubectl from WSL
+
+One-time: install kubectl (`sudo snap install kubectl --classic`, or the binary from kubernetes.io).
+
+After each `up` (every up is a new cluster with new certificates):
+
+```bash
+bash scripts/kubeconfig.sh          # copies the kubeconfig over SSH to ~/.kube/platform.yaml
+```
+
+Then, per session:
+
+```bash
+# terminal 1: keep it open (opens the GitHub login the first time)
+cloudflared access tcp --hostname k8s.valentinhoracek.com --url 127.0.0.1:6443
+
+# terminal 2
+export KUBECONFIG=~/.kube/platform.yaml
+kubectl get nodes
+```
+
+The kubeconfig points at `https://127.0.0.1:6443`: the tunnel in terminal 1 carries it to the server.
+
+### Emergency
+
+**Tunnel or login broken:** Linode Cloud Manager → the server → power off → **Reset Root Password** →
 boot → **Launch LISH Console** → log in as root. The server has no password until you set one this way.
 
 ## What runs at night
@@ -90,8 +123,9 @@ A forgotten server costs at most $12 per month, and the nightly destroy and watc
 
 - **Run summary** of `up` / `down`: what was created or destroyed.
 - **Linode Cloud Manager:** the server (`devops-server`) and its firewall (`devops-server-fw`).
-- **Cloudflare:** Zero Trust → Networks → Tunnels (`devops-server`), Access → Applications (`devops-server-ssh`),
-  service token `devops-server-runner`; DNS record `ssh`.
+- **Cloudflare:** Zero Trust → Networks → Tunnels (`devops-server`), Access → Applications (`devops-server-ssh`,
+  `devops-server-k8s`, `devops-server-whoami`), service token `devops-server-runner`; DNS records `ssh`, `k8s`, `whoami`.
+- **The cluster:** `kubectl get all -A` (see kubectl from WSL), or on the server `kubectl get all -A`.
 - **Azure:** Terraform state in storage account `stdevopstfstate8836a5`, container `tfstate`, blob `platform.tfstate`
   (versioned, 14-day soft delete).
 
