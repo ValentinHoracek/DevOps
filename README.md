@@ -132,8 +132,8 @@ A forgotten server costs at most $12 per month, and the nightly destroy and watc
 ## Checks
 
 On every push and pull request: Terraform checks (fmt, validate, TFLint, Checkov), Ansible checks
-(syntax, ansible-lint, Checkov) and workflow lint (actionlint). On pull requests, a read-only
-Terraform plan is posted as a PR comment.
+(syntax, ansible-lint, Checkov) and workflow lint (actionlint, and `scripts/check-image-pins.sh`: every container
+image pinned by digest). On pull requests, a read-only Terraform plan is posted as a PR comment.
 
 ## More
 

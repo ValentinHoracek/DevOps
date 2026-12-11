@@ -33,7 +33,7 @@ spec:
       containers:
         - name: whoami
           # Tag for people, digest for the machine: the content cannot change under the same name
-          image: traefik/whoami:v{{ whoami_version }}@{{ whoami_digest }}
+          image: traefik/whoami:{{ whoami_version }}@{{ whoami_digest }}
           imagePullPolicy: Always
           # Port 8080: a non-root process cannot always bind port 80
           args: ["--port", "8080"]

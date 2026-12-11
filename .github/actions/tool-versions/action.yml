@@ -6,7 +6,7 @@ outputs:
     description: Terraform CLI version (without "v")
     value: ${{ steps.read.outputs.terraform }}
   tflint:
-    description: TFLint version (without "v")
+    description: TFLint image tag (e.g. v0.66.0)
     value: ${{ steps.read.outputs.tflint }}
   checkov:
     description: Checkov version
@@ -27,10 +27,19 @@ outputs:
     description: k3s version (without "v", e.g. 1.37.3+k3s1)
     value: ${{ steps.read.outputs.k3s }}
   whoami:
-    description: traefik/whoami image version (without "v")
+    description: traefik/whoami image tag (e.g. v1.12.0)
     value: ${{ steps.read.outputs.whoami }}
+  tflint_digest:
+    description: TFLint container image digest (sha256:…)
+    value: ${{ steps.read.outputs.tflint_digest }}
+  checkov_digest:
+    description: Checkov container image digest (sha256:…)
+    value: ${{ steps.read.outputs.checkov_digest }}
+  actionlint_digest:
+    description: actionlint container image digest (sha256:…)
+    value: ${{ steps.read.outputs.actionlint_digest }}
   whoami_digest:
-    description: traefik/whoami image digest (sha256:…), pinned together with the version
+    description: traefik/whoami image digest (sha256:…)
     value: ${{ steps.read.outputs.whoami_digest }}
 
 runs:
@@ -49,9 +58,12 @@ runs:
           fi
           echo "$tool=$version" >> "$GITHUB_OUTPUT"
         done
-        digest="$(jq -r '.whoami.digest // empty' "$file")"
-        if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-          echo "::error file=versions.json::No valid digest for 'whoami'"
-          exit 1
-        fi
-        echo "whoami_digest=$digest" >> "$GITHUB_OUTPUT"
+        # Container images are pinned by digest too (Renovate updates it together with the version)
+        for tool in tflint checkov actionlint whoami; do
+          digest="$(jq -r --arg t "$tool" '.[$t].digest // empty' "$file")"
+          if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error file=versions.json::No valid digest for '$tool'"
+            exit 1
+          fi
+          echo "${tool}_digest=$digest" >> "$GITHUB_OUTPUT"
+        done
