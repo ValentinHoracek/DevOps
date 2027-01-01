@@ -71,9 +71,21 @@ jobs:
           ACTIONLINT_DIGEST: ${{ steps.versions.outputs.actionlint_digest }}
         run: docker run --rm -v "$PWD":/repo -w /repo "rhysd/actionlint:${ACTIONLINT_VERSION}@${ACTIONLINT_DIGEST}" -color
 
+      - name: Checkov (workflows)
+        env:
+          CHECKOV_VERSION: ${{ steps.versions.outputs.checkov }}
+          CHECKOV_DIGEST: ${{ steps.versions.outputs.checkov_digest }}
+        run: >-
+          docker run --rm -v "$PWD":/data "bridgecrew/checkov:${CHECKOV_VERSION}@${CHECKOV_DIGEST}"
+          -d /data --framework github_actions --compact --quiet
+
       # Checkov and actionlint do not look inside "run:" scripts, so this catches images pinned by tag only
       - name: Container images pinned by digest
         run: bash scripts/check-image-pins.sh
+
+      # The nightly destroy and watchdog decisions, with fake times and fake Linode answers (no token needed)
+      - name: Nightly gate self-test
+        run: bash scripts/nightly-gate.sh --self-test
 
   plan:
     name: Terraform plan

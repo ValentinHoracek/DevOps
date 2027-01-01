@@ -34,9 +34,12 @@ All from **Actions** in GitHub, on branch `main`.
 | I want to | Run | Notes |
 |---|---|---|
 | Start the platform | **up** | Creates the server, firewall, Cloudflare Tunnel and login; then Ansible hardens the server and installs k3s and Argo CD, which deploys the GitOps repo (about 8–12 min) |
-| Start it and keep it overnight | **up**, tick *skip_tonight_destroy* | Skips only tonight's nightly destroy; the next night destroys it as usual |
-| Stop the platform now | **down** (mode `destroy`) | Destroys at once, also when the server is marked to keep tonight |
-| Test the nightly logic | **down** (mode `simulate-nightly` or `simulate-watchdog`) | Optional *simulate_time* (Prague local time, e.g. `2026-12-11T02:30`) |
+| Start it and keep it overnight | **up (keep tonight)** | Skips only tonight's nightly destroy; the next night destroys it as usual |
+| Stop the platform now | **down** | Destroys at once, also when the server is marked to keep tonight |
+
+No workflow takes inputs when started by hand (Checkov `CKV_GHA_7`): the choice is which workflow to run. The nightly
+logic is tested on every push by `scripts/nightly-gate.sh --self-test` (fake times and Linode answers); run it locally
+the same way.
 
 ## Connect to the server
 
@@ -124,8 +127,8 @@ cluster is put back ("self-heal").
   cannot leave a server running; the extra runs do nothing once the server is gone.
 - **Skip mark:** a tag `keep-until-<date>` on the server. "Tonight" means the current night before
   06:00 Prague and the coming night from 06:00.
-- **Starting at night:** if you start the platform between 02:00 and 05:59 Prague without ticking
-  *skip_tonight_destroy*, the next hourly run destroys it.
+- **Starting at night:** if you start the platform between 02:00 and 05:59 Prague with plain
+  **up** (not *up (keep tonight)*), the next hourly run destroys it.
 - **Watchdog:** daily at 11:00 UTC. The run fails (and GitHub emails you) if a server created before
   05:00 Prague today is still running without a skip mark.
 - **Limits of GitHub schedules:** scheduled runs can start late or be dropped when GitHub is busy, and in a
@@ -157,8 +160,8 @@ A forgotten server costs at most $12 per month, and the nightly destroy and watc
 ## Checks
 
 On every push and pull request: Terraform checks (fmt, validate, TFLint, Checkov), Ansible checks
-(syntax, ansible-lint, Checkov) and workflow lint (actionlint, and `scripts/check-image-pins.sh`: every container
-image pinned by digest). On pull requests, a read-only Terraform plan is posted as a PR comment.
+(syntax, ansible-lint, Checkov) and workflow lint (actionlint, Checkov for the workflows,
+`scripts/check-image-pins.sh`: every container image pinned by digest, and the nightly gate self-test). On pull requests, a read-only Terraform plan is posted as a PR comment.
 The Argo CD chart's own manifests are not part of these checks; what Checkov finds in them and why is in
 [`Ansible/README.md`](Ansible/README.md).
 
