@@ -56,6 +56,21 @@
     group: "{{ k3s_user }}"
     mode: "0600"
 
+# The kubectl that comes with k3s reads /etc/rancher/k3s/k3s.yaml (root only, 0600) unless KUBECONFIG is set; it
+# does not look at ~/.kube/config. Login shells of users with their own kubeconfig get KUBECONFIG; root has none
+# and keeps the default. The admin file stays root only (no --write-kubeconfig-mode).
+- name: Point kubectl at the user's own kubeconfig
+  ansible.builtin.copy:
+    dest: /etc/profile.d/kubeconfig.sh
+    content: |
+      # Managed by Ansible (k3s role): kubectl uses ~/.kube/config when the user has one.
+      if [ -r "$HOME/.kube/config" ]; then
+        export KUBECONFIG="$HOME/.kube/config"
+      fi
+    owner: root
+    group: root
+    mode: "0644"
+
 - name: Wait until the node is Ready
   ansible.builtin.command: k3s kubectl wait --for=condition=Ready node --all --timeout=180s
   changed_when: false

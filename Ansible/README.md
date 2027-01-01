@@ -21,7 +21,10 @@ Cloudflare Tunnel: the server has no open inbound port. Running it again changes
   and restart the socket. Open sessions survive the restart.
 - **Updates:** `unattended-upgrades` installs security updates daily, without reboots (the server lives one day at most).
 - **k3s:** the official install script from the same tag as the version, run only when the installed version
-  differs. Kubeconfig in `/home/devops/.kube/config` (server `https://127.0.0.1:6443`).
+  differs. Kubeconfig in `/home/devops/.kube/config` (server `https://127.0.0.1:6443`); `/etc/profile.d/kubeconfig.sh`
+  sets `KUBECONFIG` to it at login, because the kubectl of k3s otherwise reads only `/etc/rancher/k3s/k3s.yaml`
+  (root only). So `kubectl` works right after `ssh`; in a non-login shell (`ssh host kubectl ...`) add
+  `KUBECONFIG=~/.kube/config`.
 - **Argo CD:** a `HelmChart` in `/var/lib/rancher/k3s/server/manifests/argocd.yaml` (k3s installs the chart by
   itself; file mode 0600, it contains the admin email). Chart, Argo CD and Redis images pinned by version and digest;
   Dex, notifications and ApplicationSets off; requests/limits for every pod (measured: Argo CD uses ~190 MiB).
