@@ -1,0 +1,229 @@
+# Argo CD, installed by the k3s Helm controller (written by Ansible, role argocd). Contains the admin email.
+# https://argocd.{{ domain }}: Cloudflare Access in front; login INTO Argo CD through the Cloudflare OIDC app.
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: argocd
+  namespace: kube-system
+spec:
+  repo: {{ argocd_chart_repo }}
+  chart: argo-cd
+  version: {{ argocd_chart_version | to_json }}
+  targetNamespace: {{ argocd_namespace }}
+  createNamespace: true
+  valuesContent: |-
+    global:
+      domain: argocd.{{ domain }}
+      # Pinned like every image here: tag for people and Renovate, digest for what is pulled
+      image:
+        repository: {{ argocd_image }}
+        tag: "{{ argocd_version }}@{{ argocd_digest }}"
+      # High UID/GID for all Argo CD pods (Checkov CKV_K8S_40): no clash with users on the host. The image runs
+      # under any UID (built for OpenShift's random UIDs).
+      securityContext: &podsecurity
+        runAsNonRoot: true
+        runAsUser: {{ argocd_uid }}
+        runAsGroup: {{ argocd_uid }}
+        fsGroup: {{ argocd_uid }}
+        seccompProfile:
+          type: RuntimeDefault
+      # The chart's policies per component (below), not all at once: its policy for the server allows everything
+      # in, and policies add up, so ours (Traefik only, in extraObjects) would have no effect next to it
+      networkPolicy:
+        create: false
+
+    configs:
+      params:
+        # TLS ends at Cloudflare; the tunnel brings plain HTTP to Traefik and on to the server
+        server.insecure: true
+      cm:
+        # No local admin account: the only way in is the Cloudflare login below
+        admin.enabled: false
+        # Watch only the kinds Argo CD has RBAC rights for (argocd_managed_resources + argocd_observed_resources)
+        resource.inclusions: |
+{% for g in argocd_managed_resources + argocd_observed_resources %}
+          - apiGroups: [{{ g.group | to_json }}]
+            kinds: {{ g.resources.values() | list | to_json }}
+            clusters: ["*"]
+{% endfor %}
+        oidc.config: |
+          name: Cloudflare
+          issuer: {{ argocd_oidc_issuer | to_json }}
+          clientID: {{ argocd_oidc_client_id | to_json }}
+          # PKCE: the browser proves it started the login, so Argo CD needs no client secret
+          enablePKCEAuthentication: true
+          requestedScopes: ["openid", "email", "profile"]
+{% if argocd_oidc_client_secret | length > 0 %}
+          # Fallback: client secret from the Secret argocd-oidc (key clientSecret)
+          clientSecret: $argocd-oidc:clientSecret
+{% endif %}
+      rbac:
+        # Nobody gets any rights by default; the owner's email (from the ID token) is admin
+        policy.default: ""
+        policy.csv: |
+          g, {{ argocd_admin_email }}, role:admin
+        scopes: "[email]"
+
+    # Requests/limits from a measurement on k3s with the status page (2027-01-01): controller ~105 Mi, server ~45 Mi,
+    # repo server ~35 Mi, Redis ~6 Mi. Limits leave room to grow (more apps, Helm builds) but stop one pod from
+    # taking the whole 2 GB server.
+    # Kubernetes API token for the pods that need the API (controller, server, ApplicationSet): mounted by us,
+    # not automatically. Same files in the same place (in-cluster clients find them there), but really short-lived:
+    # the automatic one asks for 3607 s and Kubernetes stretches exactly that to 1 year for old clients.
+    controller:
+      automountServiceAccountToken: false
+      volumes: &apitokenvolume
+        - name: api-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: {{ argocd_api_token_seconds }}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+              - downwardAPI:
+                  items: [{path: namespace, fieldRef: {fieldPath: metadata.namespace}}]
+      volumeMounts: &apitokenmount
+        - name: api-token
+          mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+          readOnly: true
+      networkPolicy:
+        create: true # metrics port only
+      resources:
+        requests: {cpu: 50m, memory: 128Mi}
+        limits: {cpu: "1", memory: 512Mi}
+      # Off by default in the chart; restarts a controller that hangs (Checkov CKV_K8S_8)
+      livenessProbe:
+        enabled: true
+      # Least privilege: only the kinds in git, not the chart's default "*" on everything (cluster admin).
+      # Its Role in the argocd namespace (Applications, Secrets, events) stays as the chart makes it.
+      clusterRoleRules:
+        enabled: true
+        rules:
+{% for g in argocd_managed_resources %}
+          - apiGroups: [{{ g.group | to_json }}]
+            resources: {{ g.resources.keys() | list | to_json }}
+            verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+{% endfor %}
+{% for g in argocd_observed_resources %}
+          - apiGroups: [{{ g.group | to_json }}]
+            resources: {{ g.resources.keys() | list | to_json }}
+            verbs: ["get", "list", "watch"]
+{% endfor %}
+
+    server:
+      automountServiceAccountToken: false
+      volumes: *apitokenvolume
+      volumeMounts: *apitokenmount
+      ingress:
+        enabled: true
+        ingressClassName: traefik
+      resources:
+        requests: {cpu: 10m, memory: 64Mi}
+        limits: {cpu: 500m, memory: 256Mi}
+      # The web interface: view the same kinds, delete/patch the managed ones (UI buttons), pod logs, events
+      clusterRoleRules:
+        enabled: true
+        rules:
+{% for g in argocd_managed_resources %}
+          - apiGroups: [{{ g.group | to_json }}]
+            resources: {{ g.resources.keys() | list | to_json }}
+            verbs: ["get", "delete", "patch"]
+{% endfor %}
+{% for g in argocd_observed_resources %}
+          - apiGroups: [{{ g.group | to_json }}]
+            resources: {{ g.resources.keys() | list | to_json }}
+            verbs: ["get"]
+{% endfor %}
+          - apiGroups: [""]
+            resources: ["pods/log"]
+            verbs: ["get"]
+          - apiGroups: [""]
+            resources: ["events"]
+            verbs: ["list", "create"]
+          - apiGroups: ["argoproj.io"]
+            resources: ["applications", "applicationsets"]
+            verbs: ["get", "list", "update", "watch"]
+
+    repoServer:
+      networkPolicy:
+        create: true # only server, controller (and ApplicationSet) may connect
+      resources:
+        requests: {cpu: 10m, memory: 64Mi}
+        limits: {cpu: "1", memory: 512Mi}
+
+    redis:
+      image:
+        repository: {{ argocd_redis_image }}
+        tag: "{{ argocd_redis_version }}@{{ argocd_redis_digest }}"
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {cpu: 200m, memory: 64Mi}
+      securityContext: *podsecurity
+      networkPolicy:
+        create: true # only server, repo server and controller may connect
+      # Off by default in the chart (Checkov CKV_K8S_8, CKV_K8S_9)
+      livenessProbe:
+        enabled: true
+      readinessProbe:
+        enabled: true
+
+    # No init Job: Ansible creates the Secret argocd-redis (key auth) before the chart is installed
+    redisSecretInit:
+      enabled: false
+
+    # Not used (RAM on a 2 GB server): login is Cloudflare, not Dex; alerts come with monitoring; apps are
+    # plain Application files in GitOps, no ApplicationSets
+    dex:
+      enabled: false
+    notifications:
+      enabled: false
+    applicationSet:
+      replicas: 0
+      automountServiceAccountToken: false
+      extraVolumes: *apitokenvolume
+      extraVolumeMounts: *apitokenmount
+      # Ready for the day it runs (Checkov CKV_K8S_8, CKV_K8S_9)
+      readinessProbe:
+        enabled: true
+      livenessProbe:
+        enabled: true
+      resources:
+        limits: {cpu: 100m, memory: 64Mi}
+
+    # Our own NetworkPolicies, installed with the chart
+    extraObjects:
+      # Nothing may connect to a pod in argocd unless a policy allows it (covers pods without their own policy,
+      # e.g. the ApplicationSet controller when it runs)
+      - apiVersion: networking.k8s.io/v1
+        kind: NetworkPolicy
+        metadata:
+          name: argocd-default-deny-ingress
+          namespace: {{ argocd_namespace }}
+        spec:
+          podSelector: {}
+          policyTypes: [Ingress]
+      # The web interface: only Traefik (k3s runs it in kube-system), on the server's port. kubectl port-forward
+      # still works for emergencies (it does not pass through the pod network).
+      - apiVersion: networking.k8s.io/v1
+        kind: NetworkPolicy
+        metadata:
+          name: argocd-server-from-traefik
+          namespace: {{ argocd_namespace }}
+        spec:
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: argocd-server
+          policyTypes: [Ingress]
+          ingress:
+            - from:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: kube-system
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: traefik
+              ports:
+                - protocol: TCP
+                  port: 8080

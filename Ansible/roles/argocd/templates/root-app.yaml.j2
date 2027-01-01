@@ -1,0 +1,20 @@
+# Root app "platform" (written by Ansible, role argocd): Argo CD reads {{ argocd_gitops_path }}/ in the GitOps repo
+# and creates one Application per file there ("app of apps"). Adding an app = adding a file in GitOps.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform
+  namespace: {{ argocd_namespace }}
+spec:
+  project: default
+  source:
+    repoURL: {{ argocd_gitops_repo }}
+    targetRevision: {{ argocd_gitops_revision }}
+    path: {{ argocd_gitops_path }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ argocd_namespace }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

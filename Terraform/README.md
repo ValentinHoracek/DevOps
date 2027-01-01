@@ -1,7 +1,8 @@
 # Terraform
 
 Creates the platform: a Linode server with a Cloud Firewall (no inbound ports; outbound allow-list), and the
-Cloudflare Tunnel, DNS records and Access logins that are the only way in (SSH, Kubernetes API, test page).
+Cloudflare Tunnel, DNS records and Access logins that are the only way in (SSH, Kubernetes API, Argo CD, status page),
+plus the Cloudflare OIDC app Argo CD logs in with.
 Normally it runs from GitHub Actions ("up" / "down"); running it locally is optional.
 
 ## Files
@@ -10,10 +11,10 @@ Normally it runs from GitHub Actions ("up" / "down"); running it locally is opti
 |---|---|
 | `main.tf` | Terraform settings, Azure state backend, providers (Linode, Cloudflare, random), the server and its first-boot data |
 | `cloud-init.yaml.tftpl` | First boot: host name, package upgrade, user `devops`, cloudflared (pinned, checksum checked via `scripts/install-cloudflared.sh`), the tunnel |
-| `cloudflare.tf` | Tunnel (its secret made by Terraform, token built locally) and its routing (`ssh`, `k8s`, `whoami`, all to `127.0.0.1`), DNS records, service token for the runner, Access policies and applications |
+| `cloudflare.tf` | Tunnel (its secret made by Terraform, token built locally) and its routing (`ssh`, `k8s`, `argocd`, `status`, all to `127.0.0.1`), DNS records, service token for the runner, Access policies and applications, the OIDC app `<label>-argocd-sso` (Cloudflare logs you in to Argo CD; PKCE, no client secret) |
 | `firewall.tf` | Cloud Firewall: inbound DROP (no rules); outbound DROP except TCP 80/443, DNS 53, NTP 123, tunnel 7844 TCP/UDP |
-| `variables.tf` | Inputs (tokens, Cloudflare IDs, allowed email, SSH key, server type, region, image, label, `keep_until`) |
-| `outputs.tf` | `server_id`, `server_label`, `firewall_id`, `ssh_hostname`, `k8s_hostname`, `whoami_hostname`; `access_client_id` / `access_client_secret` (sensitive) |
+| `variables.tf` | Inputs (tokens, Cloudflare IDs, Access team name, allowed email, SSH key, server type, region, image, label, `keep_until`) |
+| `outputs.tf` | `server_id`, `server_label`, `firewall_id`, `ssh_hostname`, `k8s_hostname`, `argocd_hostname`, `status_hostname`; sensitive: `access_client_id` / `access_client_secret`, `argocd_oidc_client_id` / `argocd_oidc_issuer` |
 | `.terraform.lock.hcl` | Exact provider version and checksums (updated by Renovate) |
 
 ## State
@@ -31,6 +32,7 @@ Entra ID only: GitHub Actions uses OIDC, locally you use `az login`.
 | `cloudflare_api_token` | – | secret `CLOUDFLARE_API_TOKEN` |
 | `cloudflare_account_id`, `cloudflare_zone_id` | – | variables `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID` |
 | `access_github_idp_id` | – | variable `ACCESS_GITHUB_IDP_ID` |
+| `access_team_name` | – | variable `ACCESS_TEAM_NAME` (the `<name>` in `<name>.cloudflareaccess.com`) |
 | `access_allowed_email` | – | secret `ACCESS_ALLOWED_EMAIL` |
 | `domain` | `valentinhoracek.com` | – |
 | `server_type` | `g6-standard-1` (2 GB) | – |

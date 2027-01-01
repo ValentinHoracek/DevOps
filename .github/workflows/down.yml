@@ -1,26 +1,14 @@
 name: down
 
 # Destroys the platform.
-#   - Manual run: destroys at once (ignores the skip-tonight tag).
+#   - Manual run: destroys at once (ignores the skip-tonight tag). No inputs (Checkov CKV_GHA_7); the nightly
+#     logic is tested by "nightly-gate.sh --self-test" in CI instead of by simulated runs.
 #   - Nightly: every hour 00:00-04:00 UTC. The gate destroys only inside 02:00-05:59 Prague time
 #     (winter and summer time) and only if the server has no skip tag for tonight.
 #     Several runs per night, so one run dropped from the queue cannot leave a server running.
 #   - Watchdog: daily at 11:00 UTC. Fails (GitHub emails you) if a server missed its nightly destroy.
 on:
   workflow_dispatch:
-    inputs:
-      mode:
-        description: What to run
-        type: choice
-        options:
-          - destroy
-          - simulate-nightly
-          - simulate-watchdog
-        default: destroy
-      simulate_time:
-        description: For simulate modes only - Prague local time, e.g. 2026-12-11T02:30 (empty = now)
-        type: string
-        default: ""
   schedule:
     - cron: "0 0-4 * * *"
     - cron: "0 11 * * *"
@@ -31,7 +19,7 @@ permissions:
 jobs:
   gate:
     name: Nightly gate
-    if: github.event.schedule == '0 0-4 * * *' || inputs.mode == 'simulate-nightly'
+    if: github.event.schedule == '0 0-4 * * *'
     runs-on: ubuntu-latest
     # Read-only Linode token is enough to look at the server.
     environment: platform-plan
@@ -47,7 +35,6 @@ jobs:
         id: gate
         env:
           LINODE_TOKEN: ${{ secrets.LINODE_TOKEN }}
-          NOW: ${{ inputs.simulate_time }}
         run: |
           decision="$(bash scripts/nightly-gate.sh)"
           echo "decision=$decision" >> "$GITHUB_OUTPUT"
@@ -58,7 +45,7 @@ jobs:
     needs: gate
     if: >-
       !cancelled() && (
-        (github.event_name == 'workflow_dispatch' && inputs.mode == 'destroy') ||
+        github.event_name == 'workflow_dispatch' ||
         needs.gate.outputs.decision == 'destroy'
       )
     permissions:
@@ -69,7 +56,7 @@ jobs:
 
   watchdog:
     name: Watchdog
-    if: github.event.schedule == '0 11 * * *' || inputs.mode == 'simulate-watchdog'
+    if: github.event.schedule == '0 11 * * *'
     runs-on: ubuntu-latest
     environment: platform-plan
     steps:
@@ -81,7 +68,6 @@ jobs:
       - name: Check for a forgotten server
         env:
           LINODE_TOKEN: ${{ secrets.LINODE_TOKEN }}
-          NOW: ${{ inputs.simulate_time }}
         run: |
           result="$(bash scripts/nightly-gate.sh --watchdog)"
           echo "### Watchdog: \`$result\`" >> "$GITHUB_STEP_SUMMARY"

@@ -5,10 +5,7 @@
   ansible.builtin.assert:
     that:
       - k3s_version | default('') | length > 0
-      - whoami_version | default('') | length > 0
-      - whoami_digest | default('') is match('^sha256:[a-f0-9]{64}$')
-      - domain | default('') | length > 0
-    fail_msg: Pass k3s_version, whoami_version and whoami_digest (from versions.json) and domain as extra vars.
+    fail_msg: Pass k3s_version (from versions.json) as an extra var.
 
 # The official install script from the same tag as the version, so it does not change under us
 - name: Download the k3s install script
@@ -61,21 +58,4 @@
 
 - name: Wait until the node is Ready
   ansible.builtin.command: k3s kubectl wait --for=condition=Ready node --all --timeout=180s
-  changed_when: false
-
-# k3s applies every file in this folder by itself
-- name: Put the whoami test page into the k3s manifests
-  ansible.builtin.template:
-    src: whoami.yaml.j2
-    dest: "{{ k3s_manifests_dir }}/whoami.yaml"
-    owner: root
-    group: root
-    mode: "0600"
-
-- name: Wait until whoami is running
-  ansible.builtin.command: k3s kubectl -n whoami rollout status deployment/whoami --timeout=60s
-  register: k3s_whoami_rollout
-  until: k3s_whoami_rollout.rc == 0
-  retries: 6
-  delay: 10
   changed_when: false

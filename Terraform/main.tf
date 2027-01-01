@@ -46,7 +46,8 @@ locals {
   versions        = jsondecode(file("${path.module}/../versions.json"))
   ssh_hostname    = "ssh.${var.domain}"
   k8s_hostname    = "k8s.${var.domain}"
-  whoami_hostname = "whoami.${var.domain}"
+  argocd_hostname = "argocd.${var.domain}"
+  status_hostname = "status.${var.domain}"
 }
 
 resource "linode_instance" "devops_server" {

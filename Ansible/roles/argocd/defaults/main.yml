@@ -1,0 +1,53 @@
+---
+# roles/argocd/defaults/main.yml
+# No defaults for the versions, digests, OIDC values and the admin email: they come from "up" as extra vars
+# (versions.json, Terraform outputs, GitHub secret). See the assert in tasks/main.yml.
+
+# k3s installs every HelmChart (and applies every manifest) it finds in this folder
+argocd_manifests_dir: /var/lib/rancher/k3s/server/manifests
+argocd_namespace: argocd
+argocd_chart_repo: https://argoproj.github.io/argo-helm
+# Image repositories as in versions.json (depName), so the pinned digest belongs to the image that is pulled
+argocd_image: quay.io/argoproj/argocd
+argocd_redis_image: ecr-public.aws.com/docker/library/redis
+# UID/GID for all Argo CD and Redis pods: high, so it cannot be a user on the host
+argocd_uid: 10999
+# Lifetime of the Kubernetes API token of the Argo CD pods (they renew it by themselves before it ends).
+# Not 3607: the token Kubernetes mounts by itself asks for 3607 s and is stretched to 1 year (legacy clients).
+argocd_api_token_seconds: 3600
+
+# Root app "platform": reads argocd/apps/ in the GitOps repo, one Application per file ("app of apps")
+argocd_gitops_repo: https://github.com/ValentinHoracek/GitOps.git
+argocd_gitops_revision: main
+argocd_gitops_path: argocd/apps
+argocd_root_app_dir: /etc/argocd-bootstrap
+
+# What Argo CD may touch in the cluster: the only list to change when GitOps gets a new kind of object.
+# The template builds both the RBAC rules (ClusterRoles of controller and server) and resource.inclusions
+# (the kinds the controller watches) from it, so the two always match. A kind missing here makes the sync
+# fail with "forbidden" and "up" stop at the Synced/Healthy check.
+# manage: Argo CD creates, changes and deletes these (they are in git).
+argocd_managed_resources:
+  - group: ""
+    resources: {namespaces: Namespace, configmaps: ConfigMap, services: Service}
+  - group: apps
+    resources: {deployments: Deployment}
+  - group: networking.k8s.io
+    resources: {ingresses: Ingress, networkpolicies: NetworkPolicy}
+  - group: argoproj.io
+    resources: {applications: Application} # the root app "platform" creates one Application per app
+# observe: read only, for health and the resource tree (Deployment -> ReplicaSet -> Pod)
+argocd_observed_resources:
+  - group: ""
+    resources: {pods: Pod}
+  - group: apps
+    resources: {replicasets: ReplicaSet}
+
+# "up" waits until this app is Synced and Healthy: proof that git -> Argo CD -> cluster works
+argocd_check_app: status-page
+argocd_check_retries: 60 # x 10 s = 10 min
+argocd_check_delay: 10
+
+# Fallback login (off): only if PKCE without a client secret fails. Setting it adds the Secret argocd-oidc
+# and clientSecret to the OIDC config. The value is the Access app's client secret (Terraform state).
+argocd_oidc_client_secret: ""

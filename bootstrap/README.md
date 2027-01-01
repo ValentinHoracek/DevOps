@@ -1,12 +1,13 @@
 # Bootstrap – manual steps
 
 Everything in this repository is created by Terraform from GitHub Actions, with one exception: the steps on this page.
-They are the **only allowed manual changes**, because they must exist before Terraform can run
-(an account to deploy into, a place for Terraform to store its state, and a way for GitHub to sign in).
+They are the **only allowed manual changes**, because they must exist before Terraform can run, or must outlive `down`
+(an account to deploy into, a place for Terraform to store its state, a way for GitHub to sign in, and header
+rules that also serve the portfolio).
 
 Each step records **what** was done, **why**, **how** (exact commands), and **how it was verified**.
 Identifiers (subscription ID, tenant ID, client IDs, object IDs) are left out on purpose, because this repository is public.
-Section 6 shows how to look them up.
+Section 9 shows how to look them up.
 
 | # | Step | Date | Status |
 |---|---|---|---|
@@ -17,6 +18,7 @@ Section 6 shows how to look them up.
 | 5 | Credentials (Linode, SSH, GitHub environments) | 2026-12-10 | ✅ |
 | 6 | Create the empty state file | 2026-12-10 | ✅ |
 | 7 | Cloudflare: GitHub login and pipeline tokens | 2026-12-10 | ✅ |
+| 8 | Cloudflare: response header rules | 2026-12-31 | ✅ |
 
 ---
 
@@ -159,6 +161,7 @@ az role assignment create --assignee $PLAN_APP_ID --role "Storage Blob Data Read
 | `CLOUDFLARE_API_TOKEN` | secret | `platform-plan` | Cloudflare token `devops-platform-plan` (section 7, read only) | 2026-12-10 | **2027-06-10** | same |
 | `ACCESS_ALLOWED_EMAIL` | secret | both | the only email Cloudflare Access lets in (a secret so logs mask it) | 2026-12-10 | – | – |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `ACCESS_GITHUB_IDP_ID` | variable | both | Cloudflare account, zone `valentinhoracek.com`, GitHub login method (section 7) | 2026-12-10 | – | – |
+| `ACCESS_TEAM_NAME` | variable | both | Zero Trust team name (`<name>.cloudflareaccess.com`), for the Argo CD login (OIDC issuer) | 2027-01-01 | – | – |
 
 The Azure sign-in uses OIDC (section 4): there is no Azure secret to store or renew.
 
@@ -209,9 +212,29 @@ is created by `up` and removed by `down`.
 5. **GitHub:** variables and secrets as in section 5.
 
 **Verified:** Test of the GitHub login shows the owner's email; `platform` 4 secrets + 7 variables,
-`platform-plan` 3 secrets + 7 variables.
+`platform-plan` 3 secrets + 7 variables. From 2027-01-01 (phase 3): 8 variables in each, with `ACCESS_TEAM_NAME`.
 
-## 8. Looking up the identifiers
+## 8. Cloudflare: response header rules
+
+Permanent, set up by hand: the rules belong to the whole zone, portfolio included, and `down` must never remove them.
+Rules → Transform Rules → Response Header Transform Rules (2 of 10 used):
+
+| Rule | Filter (expression) | Headers |
+|---|---|---|
+| `Security headers` (portfolio) | `(http.host in {"valentinhoracek.com" "www.valentinhoracek.com"})` | strict CSP for the static portfolio, X-Frame-Options, COOP, Referrer-Policy, Permissions-Policy; removes Access-Control-Allow-Origin |
+| `Platform app headers` | `(http.host in {"argocd.valentinhoracek.com" "status.valentinhoracek.com"})` | `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()` |
+
+- **Why two rules:** the portfolio's CSP (`default-src 'none'`, no scripts) would break Argo CD's web interface and the
+  status page's inline style. The platform rule has **no CSP**.
+- HSTS and `X-Content-Type-Options: nosniff` come for every host from SSL/TLS → Edge Certificates → HSTS.
+- **When the status page is removed** (it is a test app): take `status.` out of the `Platform app headers` filter.
+  If a CSP is ever added for platform hosts, the status page needs a stylesheet file or `style-src 'unsafe-inline'`.
+- **New platform web host** (e.g. Grafana): add it to the `Platform app headers` filter.
+
+**Verified (2026-12-31):** the portfolio's headers (apex 200, www 301) are identical before and after; the platform
+rule is checked when the platform is up.
+
+## 9. Looking up the identifiers
 
 They are not secret (nobody can sign in with them), but they stay out of this public repository.
 

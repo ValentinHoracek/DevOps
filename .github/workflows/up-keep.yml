@@ -1,0 +1,20 @@
+name: up (keep tonight)
+
+# Starts the platform and marks it to skip tonight's nightly destroy only; the next night destroys it as usual.
+# The work is in platform-up.yml; this workflow has no inputs (Checkov CKV_GHA_7).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  up:
+    name: Platform up
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/platform-up.yml
+    with:
+      keep_tonight: true
+    secrets: inherit

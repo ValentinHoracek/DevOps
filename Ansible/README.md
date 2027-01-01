@@ -9,9 +9,10 @@ Cloudflare Tunnel: the server has no open inbound port. Running it again changes
 |---|---|
 | `ansible.cfg` | Inventory, roles path, pipelining (fewer round trips through the tunnel) |
 | `inventories/platform/` | The only host `ssh.valentinhoracek.com` (user `devops`); `group_vars`: timezone, domain |
-| `playbooks/bootstrap.yml` | Applies roles `base` and `k3s` |
+| `playbooks/bootstrap.yml` | Applies roles `base`, `k3s` and `argocd` |
 | `roles/base/` | OS check, base packages, timezone; SSH hardening; automatic security updates (the full upgrade runs at first boot, in cloud-init) |
-| `roles/k3s/` | k3s (pinned version, secrets encryption), kubeconfig for `devops`, whoami test page |
+| `roles/k3s/` | k3s (pinned version, secrets encryption), kubeconfig for `devops` |
+| `roles/argocd/` | Argo CD (k3s `HelmChart`), the root app `platform` that deploys the GitOps repo, and the wait for the status page |
 
 ## What it does
 
@@ -21,11 +22,37 @@ Cloudflare Tunnel: the server has no open inbound port. Running it again changes
 - **Updates:** `unattended-upgrades` installs security updates daily, without reboots (the server lives one day at most).
 - **k3s:** the official install script from the same tag as the version, run only when the installed version
   differs. Kubeconfig in `/home/devops/.kube/config` (server `https://127.0.0.1:6443`).
-- **whoami:** a manifest in `/var/lib/rancher/k3s/server/manifests/` (k3s applies it): namespace `whoami`,
-  image pinned by tag and digest, non-root, read-only filesystem, resource limits, and a NetworkPolicy that
-  lets in only Traefik.
+- **Argo CD:** a `HelmChart` in `/var/lib/rancher/k3s/server/manifests/argocd.yaml` (k3s installs the chart by
+  itself; file mode 0600, it contains the admin email). Chart, Argo CD and Redis images pinned by version and digest;
+  Dex, notifications and ApplicationSets off; requests/limits for every pod (measured: Argo CD uses ~190 MiB).
+  Login only through the Cloudflare OIDC app (PKCE, no client secret), no local `admin`; RBAC: the owner's email
+  is `role:admin`, everyone else gets nothing.
+- **GitOps hand-over:** after the CRDs and the Argo CD pods are ready, the root app `platform` is applied
+  (`/etc/argocd-bootstrap/root-app.yaml`). It reads `argocd/apps/` in the GitOps repo (`main`) and creates one
+  app per file. The run waits up to 10 min until `status-page` is `Synced`/`Healthy`, else it fails with a message.
+- **Least privilege:** Argo CD may touch only the kinds listed in `roles/argocd/defaults/main.yml`
+  (`argocd_managed_resources`: created/changed/deleted; `argocd_observed_resources`: read only). The template builds
+  the controller's and server's ClusterRoles and `resource.inclusions` (what the controller watches) from that one
+  list, in place of the chart's default `*` on everything. All pods run as UID/GID 10999, with probes and limits.
+  **When GitOps gets a new kind of object** (e.g. a CronJob or a CRD from a chart), add it to the list in the same
+  PR; otherwise the sync fails with "forbidden" and `up` stops at the Synced/Healthy check. Rights that Checkov flags
+  when they come back (RBAC objects, webhooks, CRDs) are decided one by one when they are needed.
+- **Secrets and network:** the Redis password Secret (`argocd-redis`) is made by the role, once, on the server
+  (`/dev/urandom`, never on a command line or in the log), in place of the chart's init Job. NetworkPolicies:
+  default deny for incoming traffic in `argocd`; the server only from Traefik; the chart's own policies for
+  controller, repo server and Redis (only Argo CD's pods reach Redis).
+- **API tokens:** controller, server and ApplicationSet get their Kubernetes API token from our own projected
+  volume (`argocd_api_token_seconds`, 1 h, renewed by the kubelet), not the automatic one: that one asks for 3607 s,
+  which Kubernetes stretches to 1 year for old clients. Other Argo CD pods get no token.
+- **Checkov on the rendered chart:** 4 findings left, all `CKV_K8S_35` (the chart gives the Redis password to the
+  pods as an environment variable; no chart setting removes it). Accepted until Argo CD manages its own
+  installation and can patch the chart's output; Redis is reachable only from Argo CD's pods.
+- **Fallback login (off):** set `argocd_oidc_client_secret` (the Access app's client secret) to add the Secret
+  `argocd-oidc` and `clientSecret` to the OIDC config, if PKCE without a secret ever fails.
 
-Versions come from `versions.json` as extra vars: `k3s_version`, `whoami_version`, `whoami_digest`.
+Extra vars: `k3s_version`, `argocd_chart_version`, `argocd_version`, `argocd_digest`, `argocd_redis_version`,
+`argocd_redis_digest` (from `versions.json`), `argocd_oidc_client_id`, `argocd_oidc_issuer` (Terraform outputs),
+`argocd_admin_email` (secret `ACCESS_ALLOWED_EMAIL`).
 
 ## Running it by hand
 
@@ -33,11 +60,10 @@ From WSL, with `ssh ssh.valentinhoracek.com` working (see the main README):
 
 ```bash
 cd Ansible
-ansible-playbook playbooks/bootstrap.yml \
-  -e "k3s_version=$(jq -r .k3s.version ../versions.json)" \
-  -e "whoami_version=$(jq -r .whoami.version ../versions.json)" \
-  -e "whoami_digest=$(jq -r .whoami.digest ../versions.json)"
+ansible-playbook playbooks/bootstrap.yml -e @/path/to/vars.yml     # a file with the extra vars above, mode 0600
 ```
+
+Keep the file outside the repo: it holds your email.
 
 On `/mnt/c` Ansible ignores `ansible.cfg` (the folder looks world-writable): add `ANSIBLE_CONFIG=$PWD/ansible.cfg`.
 

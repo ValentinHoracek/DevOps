@@ -23,9 +23,27 @@ output "k8s_hostname" {
   value       = local.k8s_hostname
 }
 
-output "whoami_hostname" {
-  description = "Test page host name (owner only)"
-  value       = local.whoami_hostname
+output "argocd_hostname" {
+  description = "Argo CD host name (owner only)"
+  value       = local.argocd_hostname
+}
+
+output "status_hostname" {
+  description = "Status page host name (owner only)"
+  value       = local.status_hostname
+}
+
+# Sensitive only to keep them out of the public logs: PKCE needs no secret, but nothing else needs to see them.
+output "argocd_oidc_client_id" {
+  description = "Client ID of the Cloudflare Access OIDC app Argo CD logs in with"
+  value       = cloudflare_zero_trust_access_application.argocd_sso.saas_app.client_id
+  sensitive   = true
+}
+
+output "argocd_oidc_issuer" {
+  description = "OIDC issuer URL for Argo CD (Cloudflare Access team domain + client ID)"
+  value       = "https://${var.access_team_name}.cloudflareaccess.com/cdn-cgi/access/sso/oidc/${cloudflare_zero_trust_access_application.argocd_sso.saas_app.client_id}"
+  sensitive   = true
 }
 
 output "access_client_id" {

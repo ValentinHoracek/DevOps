@@ -6,15 +6,20 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "One tool per line in versions.json: version, optional digest (container images, updated together with the version), datasource, depName",
+      "description": "One tool per line in versions.json: version, optional digest (container images, updated together with the version), datasource, depName, optional registryUrl (Helm charts: the chart repository)",
       "managerFilePatterns": ["/^versions\\.json$/"],
       "matchStrings": [
-        "\"version\":\\s*\"(?<currentValue>[^\"]+)\",(\\s*\"digest\":\\s*\"(?<currentDigest>sha256:[a-f0-9]{64})\",)?\\s*\"datasource\":\\s*\"(?<datasource>[^\"]+)\",\\s*\"depName\":\\s*\"(?<depName>[^\"]+)\""
+        "\"version\":\\s*\"(?<currentValue>[^\"]+)\",(\\s*\"digest\":\\s*\"(?<currentDigest>sha256:[a-f0-9]{64})\",)?\\s*\"datasource\":\\s*\"(?<datasource>[^\"]+)\",\\s*\"depName\":\\s*\"(?<depName>[^\"]+)\"(,\\s*\"registryUrl\":\\s*\"(?<registryUrl>[^\"]+)\")?"
       ],
       "extractVersionTemplate": "^v?(?<version>.*)$"
     }
   ],
   "packageRules": [
+    {
+      "description": "Argo CD chart, Argo CD image and its Redis in one PR: they are released and tested together",
+      "matchDepNames": ["argo-cd", "quay.io/argoproj/argocd", "ecr-public.aws.com/docker/library/redis"],
+      "groupName": "argo-cd"
+    },
     {
       "description": "One PR per week for all GitHub Actions",
       "matchManagers": ["github-actions"],

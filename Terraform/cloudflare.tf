@@ -44,10 +44,17 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "server" {
       },
       {
         # Traefik (k3s) chooses the app by the Host header
-        hostname = local.whoami_hostname
+        hostname = local.argocd_hostname
         service  = "http://127.0.0.1:80"
         origin_request = {
-          http_host_header = local.whoami_hostname
+          http_host_header = local.argocd_hostname
+        }
+      },
+      {
+        hostname = local.status_hostname
+        service  = "http://127.0.0.1:80"
+        origin_request = {
+          http_host_header = local.status_hostname
         }
       },
       {
@@ -77,14 +84,24 @@ resource "cloudflare_dns_record" "k8s" {
   comment = "DevOps platform: Kubernetes API through Cloudflare Tunnel (created by up, removed by down)"
 }
 
-resource "cloudflare_dns_record" "whoami" {
+resource "cloudflare_dns_record" "argocd" {
   zone_id = var.cloudflare_zone_id
-  name    = local.whoami_hostname
+  name    = local.argocd_hostname
   type    = "CNAME"
   content = "${cloudflare_zero_trust_tunnel_cloudflared.server.id}.cfargotunnel.com"
   proxied = true
   ttl     = 1
-  comment = "DevOps platform: whoami test page through Cloudflare Tunnel (created by up, removed by down)"
+  comment = "DevOps platform: Argo CD through Cloudflare Tunnel (created by up, removed by down)"
+}
+
+resource "cloudflare_dns_record" "status" {
+  zone_id = var.cloudflare_zone_id
+  name    = local.status_hostname
+  type    = "CNAME"
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.server.id}.cfargotunnel.com"
+  proxied = true
+  ttl     = 1
+  comment = "DevOps platform: status page through Cloudflare Tunnel (created by up, removed by down)"
 }
 
 # Login for machines: the GitHub runner uses it to reach SSH (Ansible). New at every up.
@@ -164,16 +181,63 @@ resource "cloudflare_zero_trust_access_application" "k8s" {
   ]
 }
 
-# whoami test page: owner only.
-resource "cloudflare_zero_trust_access_application" "whoami" {
+# Argo CD web interface: owner only (login in front of the host name).
+resource "cloudflare_zero_trust_access_application" "argocd" {
   account_id                = var.cloudflare_account_id
-  name                      = "${var.label}-whoami"
-  domain                    = local.whoami_hostname
+  name                      = "${var.label}-argocd"
+  domain                    = local.argocd_hostname
   type                      = "self_hosted"
   session_duration          = "24h"
   allowed_idps              = [var.access_github_idp_id]
   auto_redirect_to_identity = true
   app_launcher_visible      = false
+
+  policies = [
+    {
+      id         = cloudflare_zero_trust_access_policy.owner.id
+      precedence = 1
+    },
+  ]
+}
+
+# Status page (GitOps test app): owner only.
+resource "cloudflare_zero_trust_access_application" "status" {
+  account_id                = var.cloudflare_account_id
+  name                      = "${var.label}-status"
+  domain                    = local.status_hostname
+  type                      = "self_hosted"
+  session_duration          = "24h"
+  allowed_idps              = [var.access_github_idp_id]
+  auto_redirect_to_identity = true
+  app_launcher_visible      = false
+
+  policies = [
+    {
+      id         = cloudflare_zero_trust_access_policy.owner.id
+      precedence = 1
+    },
+  ]
+}
+
+# Login INTO Argo CD: Cloudflare acts as the OIDC identity provider for Argo CD, so Argo CD gets the owner's
+# email in an ID token (no Dex, no GitHub OAuth app). PKCE: the browser proves it started the login itself,
+# so no client secret is needed (Argo CD keeps no secret; the secret Cloudflare makes stays unused in the state).
+resource "cloudflare_zero_trust_access_application" "argocd_sso" {
+  account_id                = var.cloudflare_account_id
+  name                      = "${var.label}-argocd-sso"
+  type                      = "saas"
+  session_duration          = "24h"
+  allowed_idps              = [var.access_github_idp_id]
+  auto_redirect_to_identity = true
+  app_launcher_visible      = false
+
+  saas_app = {
+    auth_type                        = "oidc"
+    redirect_uris                    = ["https://${local.argocd_hostname}/pkce/verify"]
+    grant_types                      = ["authorization_code_with_pkce"]
+    scopes                           = ["openid", "email", "profile"]
+    allow_pkce_without_client_secret = true
+  }
 
   policies = [
     {

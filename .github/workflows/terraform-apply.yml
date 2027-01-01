@@ -1,14 +1,8 @@
 name: Terraform apply
 
-# Creates or updates the platform server. Run by hand or called by the "up" chain.
+# Creates or updates the platform server. Called by platform-up.yml only: an apply without the Ansible step
+# would leave a half-configured server, and a run started by hand must not take inputs (Checkov CKV_GHA_7).
 on:
-  workflow_dispatch:
-    inputs:
-      keep_until:
-        description: Date (YYYY-MM-DD) of the night the nightly destroy should skip; empty = no skip
-        type: string
-        required: false
-        default: ""
   workflow_call:
     inputs:
       keep_until:
@@ -53,6 +47,7 @@ jobs:
       TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
       TF_VAR_access_github_idp_id: ${{ vars.ACCESS_GITHUB_IDP_ID }}
+      TF_VAR_access_team_name: ${{ vars.ACCESS_TEAM_NAME }}
       TF_VAR_access_allowed_email: ${{ secrets.ACCESS_ALLOWED_EMAIL }}
       TF_VAR_keep_until: ${{ inputs.keep_until }}
     steps:
