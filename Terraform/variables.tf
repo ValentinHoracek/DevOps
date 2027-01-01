@@ -36,6 +36,16 @@ variable "access_allowed_email" {
   sensitive   = true
 }
 
+variable "access_team_name" {
+  description = "Cloudflare Zero Trust team name: <name>.cloudflareaccess.com (GitHub environment variable ACCESS_TEAM_NAME)"
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9-]+$", var.access_team_name))
+    error_message = "Only the team name, e.g. \"myteam\" for myteam.cloudflareaccess.com."
+  }
+}
+
 variable "domain" {
   description = "Domain for the platform host names (ssh.<domain>, ...)"
   type        = string
