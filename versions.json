@@ -7,5 +7,8 @@
   "ansible_lint": { "version": "26.11.1", "datasource": "pypi", "depName": "ansible-lint" },
   "cloudflared":  { "version": "2026.12.0", "datasource": "github-releases", "depName": "cloudflare/cloudflared" },
   "k3s":          { "version": "1.37.3+k3s1", "datasource": "github-releases", "depName": "k3s-io/k3s" },
-  "whoami":       { "version": "v1.12.0", "digest": "sha256:c4717a8d1f0134a7444e24f881160e033991f23027c6c5a9a3f8fd22e70d1d44", "datasource": "docker", "depName": "traefik/whoami" }
+  "whoami":       { "version": "v1.12.0", "digest": "sha256:c4717a8d1f0134a7444e24f881160e033991f23027c6c5a9a3f8fd22e70d1d44", "datasource": "docker", "depName": "traefik/whoami" },
+  "argocd_chart": { "version": "10.20.14", "datasource": "helm", "depName": "argo-cd", "registryUrl": "https://argoproj.github.io/argo-helm" },
+  "argocd":       { "version": "v3.6.7", "digest": "sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910", "datasource": "docker", "depName": "quay.io/argoproj/argocd" },
+  "argocd_redis": { "version": "8.6.4-alpine", "digest": "sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763", "datasource": "docker", "depName": "ecr-public.aws.com/docker/library/redis" }
 }
