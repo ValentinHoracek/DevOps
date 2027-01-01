@@ -31,6 +31,12 @@ spec:
       # in, and policies add up, so ours (Traefik only, in extraObjects) would have no effect next to it
       networkPolicy:
         create: false
+        # The chart's policies open the metrics ports (controller 8082, repo server 8084) to this namespace
+        # selector; its default {} means every namespace, and it cannot name pods. Every namespace has this label,
+        # so the selector matches none: our policy in extraObjects opens the metrics ports to Prometheus only.
+        metricsNamespaceSelector:
+          matchExpressions:
+            - {key: kubernetes.io/metadata.name, operator: DoesNotExist}
 
     configs:
       params:
@@ -89,7 +95,11 @@ spec:
           mountPath: /var/run/secrets/kubernetes.io/serviceaccount
           readOnly: true
       networkPolicy:
-        create: true # metrics port only
+        create: true # its metrics rule matches nothing (see global); Prometheus: extraObjects
+      # Service for Prometheus (port 8082); the ServiceMonitor lives in GitOps (monitoring): its kind exists only
+      # after Argo CD has installed the monitoring CRDs
+      metrics:
+        enabled: true
       resources:
         requests: {cpu: 50m, memory: 128Mi}
         limits: {cpu: "1", memory: 512Mi}
@@ -102,9 +112,19 @@ spec:
         enabled: true
         rules:
 {% for g in argocd_managed_resources %}
+{% if g.names is defined %}
+          - apiGroups: [{{ g.group | to_json }}]
+            resources: {{ g.resources.keys() | list | to_json }}
+            verbs: ["get", "list", "watch", "create"]
+          - apiGroups: [{{ g.group | to_json }}]
+            resources: {{ g.resources.keys() | list | to_json }}
+            resourceNames: {{ g.names | to_json }}
+            verbs: ["update", "patch", "delete"]
+{% else %}
           - apiGroups: [{{ g.group | to_json }}]
             resources: {{ g.resources.keys() | list | to_json }}
             verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+{% endif %}
 {% endfor %}
 {% for g in argocd_observed_resources %}
           - apiGroups: [{{ g.group | to_json }}]
@@ -116,6 +136,8 @@ spec:
       automountServiceAccountToken: false
       volumes: *apitokenvolume
       volumeMounts: *apitokenmount
+      metrics:
+        enabled: true # port 8083, Prometheus only (extraObjects)
       ingress:
         enabled: true
         ingressClassName: traefik
@@ -129,7 +151,13 @@ spec:
 {% for g in argocd_managed_resources %}
           - apiGroups: [{{ g.group | to_json }}]
             resources: {{ g.resources.keys() | list | to_json }}
-            verbs: ["get", "delete", "patch"]
+            verbs: ["get"]
+          - apiGroups: [{{ g.group | to_json }}]
+            resources: {{ g.resources.keys() | list | to_json }}
+{% if g.names is defined %}
+            resourceNames: {{ g.names | to_json }}
+{% endif %}
+            verbs: ["delete", "patch"]
 {% endfor %}
 {% for g in argocd_observed_resources %}
           - apiGroups: [{{ g.group | to_json }}]
@@ -148,7 +176,9 @@ spec:
 
     repoServer:
       networkPolicy:
-        create: true # only server, controller (and ApplicationSet) may connect
+        create: true # only server, controller (and ApplicationSet) may connect; metrics: extraObjects
+      metrics:
+        enabled: true # port 8084
       resources:
         requests: {cpu: 10m, memory: 64Mi}
         limits: {cpu: "1", memory: 512Mi}
@@ -227,3 +257,29 @@ spec:
               ports:
                 - protocol: TCP
                   port: 8080
+      # Metrics of controller (8082), server (8083) and repo server (8084): only Prometheus (the pods of the
+      # Prometheus Operator's Prometheus in namespace monitoring), nothing else in monitoring
+      - apiVersion: networking.k8s.io/v1
+        kind: NetworkPolicy
+        metadata:
+          name: argocd-metrics-from-prometheus
+          namespace: {{ argocd_namespace }}
+        spec:
+          podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [argocd-application-controller, argocd-server, argocd-repo-server]
+          policyTypes: [Ingress]
+          ingress:
+            - from:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: monitoring
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: prometheus
+              ports:
+                - {protocol: TCP, port: 8082}
+                - {protocol: TCP, port: 8083}
+                - {protocol: TCP, port: 8084}

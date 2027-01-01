@@ -6,7 +6,7 @@ metadata:
   name: platform
   namespace: {{ argocd_namespace }}
 spec:
-  project: default
+  project: platform
   source:
     repoURL: {{ argocd_gitops_repo }}
     targetRevision: {{ argocd_gitops_revision }}

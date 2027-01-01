@@ -1,0 +1,42 @@
+# AppProjects (written by Ansible, role argocd): what each group of Argo CD apps may do. Applied before the root
+# app at every up. To change a project: this repo (defaults argocd_projects), never the GitOps repo.
+# The project "default" allows everything out of the box: emptied, so an app that names it cannot deploy at all.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: default
+  namespace: {{ argocd_namespace }}
+spec:
+  description: Not used; emptied so no app can bypass the projects below
+  sourceRepos: []
+  destinations: []
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist: []
+{% for p in argocd_projects %}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ p.name }}
+  namespace: {{ argocd_namespace }}
+spec:
+  description: {{ p.description | to_json }}
+  sourceRepos: {{ p.repos | to_json }}
+  destinations:
+{% for ns in p.namespaces %}
+    - server: https://kubernetes.default.svc
+      namespace: {{ ns }}
+{% endfor %}
+  clusterResourceWhitelist:
+{% for k in p.cluster_kinds | default([]) %}
+    - group: {{ k.split('/')[0] | to_json }}
+      kind: {{ k.split('/')[1] }}
+{% else %}
+    []
+{% endfor %}
+  namespaceResourceWhitelist:
+{% for k in p.kinds %}
+    - group: {{ k.split('/')[0] | to_json }}
+      kind: {{ k.split('/')[1] }}
+{% endfor %}
+{% endfor %}

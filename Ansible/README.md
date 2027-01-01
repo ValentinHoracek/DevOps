@@ -30,20 +30,31 @@ Cloudflare Tunnel: the server has no open inbound port. Running it again changes
   Dex, notifications and ApplicationSets off; requests/limits for every pod (measured: Argo CD uses ~190 MiB).
   Login only through the Cloudflare OIDC app (PKCE, no client secret), no local `admin`; RBAC: the owner's email
   is `role:admin`, everyone else gets nothing.
-- **GitOps hand-over:** after the CRDs and the Argo CD pods are ready, the root app `platform` is applied
-  (`/etc/argocd-bootstrap/root-app.yaml`). It reads `argocd/apps/` in the GitOps repo (`main`) and creates one
-  app per file. The run waits up to 10 min until `status-page` is `Synced`/`Healthy`, else it fails with a message.
-- **Least privilege:** Argo CD may touch only the kinds listed in `roles/argocd/defaults/main.yml`
-  (`argocd_managed_resources`: created/changed/deleted; `argocd_observed_resources`: read only). The template builds
-  the controller's and server's ClusterRoles and `resource.inclusions` (what the controller watches) from that one
-  list, in place of the chart's default `*` on everything. All pods run as UID/GID 10999, with probes and limits.
-  **When GitOps gets a new kind of object** (e.g. a CronJob or a CRD from a chart), add it to the list in the same
-  PR; otherwise the sync fails with "forbidden" and `up` stops at the Synced/Healthy check. Rights that Checkov flags
-  when they come back (RBAC objects, webhooks, CRDs) are decided one by one when they are needed.
+- **GitOps hand-over:** after the CRDs and the Argo CD pods are ready, the AppProjects and then the root app
+  `platform` are applied (`/etc/argocd-bootstrap/`). The root app reads `argocd/apps/` in the GitOps repo (`main`)
+  and creates one app per file. The run waits up to 15 min until **every** app is `Synced`/`Healthy`, else it fails
+  with a message that names the apps that are not.
+- **Least privilege, two layers.** Both must allow a change, or Argo CD refuses it:
+  1. **What Argo CD may touch at all** (Kubernetes RBAC): the kinds in `roles/argocd/defaults/main.yml`
+     (`argocd_managed_resources`: created/changed/deleted; `argocd_observed_resources`: read only). The template
+     builds the controller's and server's ClusterRoles and `resource.inclusions` (what the controller watches) from
+     that one list, in place of the chart's default `*` on everything. Never in the list: Secrets, Namespaces and RBAC
+     kinds; Ansible makes those, so Argo CD cannot read a Secret or give anything rights. CRDs: create, and change
+     or delete only the Prometheus Operator's CRDs by name.
+  2. **What each group of apps may do** (AppProjects, `argocd_projects`): `platform` (the root app: Application
+     objects only), `apps` (namespace `status-page`), `monitoring` (namespace `monitoring`, chart repo
+     prometheus-community, the only project allowed CRDs), `logging` (namespace `logging`, Grafana and Fluent chart
+     repos). The built-in project `default` is emptied, so an app that names it deploys nothing. The projects live
+     here, not in GitOps: whoever can write to GitOps cannot widen them.
+
+  **When GitOps gets a new kind of object** (e.g. a CronJob), add it to `argocd_managed_resources` and to the
+  project's `kinds` in the same PR; otherwise the sync fails ("forbidden" or "not permitted in project") and `up`
+  stops at the Synced/Healthy check. All pods run as UID/GID 10999, with probes and limits.
 - **Secrets and network:** the Redis password Secret (`argocd-redis`) is made by the role, once, on the server
   (`/dev/urandom`, never on a command line or in the log), in place of the chart's init Job. NetworkPolicies:
   default deny for incoming traffic in `argocd`; the server only from Traefik; the chart's own policies for
-  controller, repo server and Redis (only Argo CD's pods reach Redis).
+  controller, repo server and Redis (only Argo CD's pods reach Redis). Metrics of controller, server and repo
+  server (ports 8082-8084, Services `argocd-*-metrics`) only from the Prometheus pods in namespace `monitoring`.
 - **API tokens:** controller, server and ApplicationSet get their Kubernetes API token from our own projected
   volume (`argocd_api_token_seconds`, 1 h, renewed by the kubelet), not the automatic one: that one asks for 3607 s,
   which Kubernetes stretches to 1 year for old clients. Other Argo CD pods get no token.
