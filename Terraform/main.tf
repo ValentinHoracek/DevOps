@@ -43,11 +43,12 @@ locals {
   )
 
   # Tool versions: versions.json is the single source (also used by the workflows and Renovate).
-  versions        = jsondecode(file("${path.module}/../versions.json"))
-  ssh_hostname    = "ssh.${var.domain}"
-  k8s_hostname    = "k8s.${var.domain}"
-  argocd_hostname = "argocd.${var.domain}"
-  status_hostname = "status.${var.domain}"
+  versions         = jsondecode(file("${path.module}/../versions.json"))
+  ssh_hostname     = "ssh.${var.domain}"
+  k8s_hostname     = "k8s.${var.domain}"
+  argocd_hostname  = "argocd.${var.domain}"
+  status_hostname  = "status.${var.domain}"
+  grafana_hostname = "grafana.${var.domain}"
 }
 
 resource "linode_instance" "devops_server" {

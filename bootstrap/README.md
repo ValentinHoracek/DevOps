@@ -222,14 +222,14 @@ Rules → Transform Rules → Response Header Transform Rules (2 of 10 used):
 | Rule | Filter (expression) | Headers |
 |---|---|---|
 | `Security headers` (portfolio) | `(http.host in {"valentinhoracek.com" "www.valentinhoracek.com"})` | strict CSP for the static portfolio, X-Frame-Options, COOP, Referrer-Policy, Permissions-Policy; removes Access-Control-Allow-Origin |
-| `Platform app headers` | `(http.host in {"argocd.valentinhoracek.com" "status.valentinhoracek.com"})` | `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()` |
+| `Platform app headers` | `(http.host in {"argocd.valentinhoracek.com" "status.valentinhoracek.com" "grafana.valentinhoracek.com"})` | `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()` |
 
 - **Why two rules:** the portfolio's CSP (`default-src 'none'`, no scripts) would break Argo CD's web interface and the
   status page's inline style. The platform rule has **no CSP**.
 - HSTS and `X-Content-Type-Options: nosniff` come for every host from SSL/TLS → Edge Certificates → HSTS.
 - **When the status page is removed** (it is a test app): take `status.` out of the `Platform app headers` filter.
   If a CSP is ever added for platform hosts, the status page needs a stylesheet file or `style-src 'unsafe-inline'`.
-- **New platform web host** (e.g. Grafana): add it to the `Platform app headers` filter.
+- **New platform web host:** add it to the `Platform app headers` filter (`grafana.` added 2027-01-01, phase 4).
 
 **Verified (2026-12-31):** the portfolio's headers (apex 200, www 301) are identical before and after; the platform
 rule is checked when the platform is up.

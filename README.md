@@ -138,12 +138,12 @@ cluster is put back ("self-heal").
 
 | Item | Cost |
 |---|---|
-| Linode 2 GB (`g6-standard-1`) | about $0.018 per hour while it exists ($12 per month cap) |
+| Linode 4 GB (`g6-standard-2`, 2 vCPU) | about $0.036 per hour while it exists ($24 per month cap) |
 | Azure Storage for Terraform state | a few cents per month (budget alert at €5) |
 | Cloudflare Tunnel, Access (Zero Trust Free), DNS | free |
 | GitHub Actions | free (public repository) |
 
-A forgotten server costs at most $12 per month, and the nightly destroy and watchdog are there so that does not happen.
+A forgotten server costs at most $24 per month, and the nightly destroy and watchdog are there so that does not happen.
 
 ## Where to see what exists
 
