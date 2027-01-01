@@ -1,0 +1,168 @@
+---
+# roles/argocd/tasks/main.yml
+# Installs Argo CD with the k3s Helm controller, then hands the cluster over to git: the root app "platform"
+# deploys everything in the GitOps repo. Running it again changes nothing.
+
+# no_log: the assert would print the admin email when it fails
+- name: Check the required variables
+  ansible.builtin.assert:
+    that:
+      - argocd_chart_version | default('') | length > 0
+      - argocd_version | default('') | length > 0
+      - argocd_digest | default('') is match('^sha256:[a-f0-9]{64}$')
+      - argocd_redis_version | default('') | length > 0
+      - argocd_redis_digest | default('') is match('^sha256:[a-f0-9]{64}$')
+      - argocd_oidc_client_id | default('') | length > 0
+      - argocd_oidc_issuer | default('') is match('^https://[a-z0-9-]+\.cloudflareaccess\.com/')
+      - argocd_admin_email | default('') is match('^[^@\s]+@[^@\s]+$')
+      - domain | default('') | length > 0
+    fail_msg: >-
+      Pass argocd_chart_version, argocd_version, argocd_digest, argocd_redis_version, argocd_redis_digest
+      (versions.json), argocd_oidc_client_id, argocd_oidc_issuer (Terraform) and argocd_admin_email as extra vars.
+  no_log: true
+
+# The Secrets below must exist before the chart's pods start, so the namespace is made here first
+- name: Create the Argo CD namespace
+  ansible.builtin.command: >-
+    k3s kubectl create namespace {{ argocd_namespace }}
+  register: argocd_ns
+  changed_when: argocd_ns.rc == 0
+  failed_when: argocd_ns.rc != 0 and 'AlreadyExists' not in argocd_ns.stderr
+
+# Secret values never go on a command line (any user sees those with ps): the manifest goes to kubectl on stdin
+# (a heredoc, filled in by bash itself).
+
+# Redis password, in place of the chart's init Job (no Job, ServiceAccount, Role or token for it). Made once, on
+# the server, from /dev/urandom; it never leaves the server. Key "auth" in Secret "argocd-redis", as the chart expects.
+- name: Check for the Redis password Secret
+  ansible.builtin.command: >-
+    k3s kubectl -n {{ argocd_namespace }} get secret argocd-redis -o name
+  register: argocd_redis_secret
+  changed_when: false
+  failed_when: false
+
+- name: Create the Redis password Secret
+  ansible.builtin.shell: |
+    set -o pipefail
+    password="$(head -c 24 /dev/urandom | base64 | tr -d '\n')"
+    k3s kubectl create -f - <<EOF
+    apiVersion: v1
+    kind: Secret
+    metadata:
+      name: argocd-redis
+      namespace: {{ argocd_namespace }}
+      labels:
+        app.kubernetes.io/part-of: argocd
+    type: Opaque
+    stringData:
+      auth: "$password"
+    EOF
+  args:
+    executable: /bin/bash
+  when: argocd_redis_secret.rc != 0
+  changed_when: true
+  no_log: true
+
+# Fallback login only: the client secret in a Secret (encrypted at rest by k3s), not in the HelmChart.
+# Server-side apply: no last-applied annotation with the value in it. "unchanged" when the value is already there.
+- name: Store the OIDC client secret (fallback login only)
+  ansible.builtin.shell: |
+    set -o pipefail
+    current="$(k3s kubectl -n {{ argocd_namespace }} get secret argocd-oidc -o jsonpath='{.data.clientSecret}' 2>/dev/null | base64 -d || true)"
+    if [[ "$current" == "$CLIENT_SECRET" ]]; then echo unchanged; exit 0; fi
+    k3s kubectl apply --server-side -f - <<EOF
+    apiVersion: v1
+    kind: Secret
+    metadata:
+      name: argocd-oidc
+      namespace: {{ argocd_namespace }}
+      labels:
+        app.kubernetes.io/part-of: argocd
+    type: Opaque
+    stringData:
+      clientSecret: "$CLIENT_SECRET"
+    EOF
+  args:
+    executable: /bin/bash
+  environment:
+    CLIENT_SECRET: "{{ argocd_oidc_client_secret }}"
+  register: argocd_oidc_secret
+  changed_when: "'unchanged' not in argocd_oidc_secret.stdout"
+  when: argocd_oidc_client_secret | length > 0
+  no_log: true
+
+# k3s installs the chart by itself (helm-install job in kube-system). Contains the admin email: 0600, no_log.
+- name: Put the Argo CD HelmChart into the k3s manifests
+  ansible.builtin.template:
+    src: argocd-helmchart.yaml.j2
+    dest: "{{ argocd_manifests_dir }}/argocd.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+# The Application kind exists only after the chart has installed its CRDs
+- name: Wait until the Argo CD CRDs exist
+  ansible.builtin.command: >-
+    k3s kubectl wait --for=condition=Established crd/applications.argoproj.io --timeout=10s
+  register: argocd_crd
+  until: argocd_crd.rc == 0
+  retries: 30
+  delay: 10
+  changed_when: false
+
+- name: Wait until the Argo CD server and controller are running
+  ansible.builtin.command: >-
+    k3s kubectl -n {{ argocd_namespace }} rollout status {{ item }} --timeout=30s
+  loop:
+    - deployment/argocd-server
+    - deployment/argocd-repo-server
+    - statefulset/argocd-application-controller
+  register: argocd_rollout
+  until: argocd_rollout.rc == 0
+  retries: 20
+  delay: 10
+  changed_when: false
+
+- name: Create the folder for the root app
+  ansible.builtin.file:
+    path: "{{ argocd_root_app_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Write the root app "platform"
+  ansible.builtin.template:
+    src: root-app.yaml.j2
+    dest: "{{ argocd_root_app_dir }}/root-app.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+
+# Applied with kubectl (not the manifests folder) so it happens only after the CRDs exist, and the result is known
+- name: Apply the root app "platform"
+  ansible.builtin.command: >-
+    k3s kubectl apply -f {{ argocd_root_app_dir }}/root-app.yaml
+  register: argocd_root_app
+  changed_when: "'unchanged' not in argocd_root_app.stdout"
+
+- name: Wait until the check app is Synced and Healthy ({{ argocd_check_app }})
+  ansible.builtin.command: >-
+    k3s kubectl -n {{ argocd_namespace }} get application {{ argocd_check_app }}
+    -o jsonpath={.status.sync.status}/{.status.health.status}
+  register: argocd_check
+  until: argocd_check.stdout == "Synced/Healthy"
+  retries: "{{ argocd_check_retries }}"
+  delay: "{{ argocd_check_delay }}"
+  changed_when: false
+  failed_when: false
+
+- name: Fail with a clear message when the check app is not ready ({{ argocd_check_app }})
+  ansible.builtin.assert:
+    that: argocd_check.stdout == "Synced/Healthy"
+    fail_msg: >-
+      Argo CD app '{{ argocd_check_app }}' is '{{ argocd_check.stdout | default('missing', true) }}' (want Synced/Healthy)
+      after {{ (argocd_check_retries | int) * (argocd_check_delay | int) // 60 }} min.
+      Check: k3s kubectl -n {{ argocd_namespace }} get applications; a broken manifest on GitOps main shows as OutOfSync or Degraded.
+    success_msg: Argo CD deployed '{{ argocd_check_app }}' from git.

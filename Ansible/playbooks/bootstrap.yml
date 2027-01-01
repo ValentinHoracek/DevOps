@@ -1,7 +1,7 @@
 ---
 # playbooks/bootstrap.yml
-# Runs in the "up" job Configure, through the tunnel. Needs extra vars k3s_version, whoami_version and
-# whoami_digest (from versions.json).
+# Runs in the "up" job Configure, through the tunnel. Extra vars: k3s_version and the argocd_* versions and
+# digests (versions.json), argocd_oidc_client_id and argocd_oidc_issuer (Terraform), argocd_admin_email (secret).
 
 - name: Bootstrap the platform server
   hosts: all
@@ -10,3 +10,4 @@
   roles:
     - base
     - k3s
+    - argocd
