@@ -161,7 +161,7 @@ az role assignment create --assignee $PLAN_APP_ID --role "Storage Blob Data Read
 | `CLOUDFLARE_API_TOKEN` | secret | `platform-plan` | Cloudflare token `devops-platform-plan` (section 7, read only) | 2026-12-10 | **2027-06-10** | same |
 | `ACCESS_ALLOWED_EMAIL` | secret | both | the only email Cloudflare Access lets in (a secret so logs mask it) | 2026-12-10 | – | – |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `ACCESS_GITHUB_IDP_ID` | variable | both | Cloudflare account, zone `valentinhoracek.com`, GitHub login method (section 7) | 2026-12-10 | – | – |
-| `ACCESS_TEAM_NAME` | variable | both | Zero Trust team name (`<name>.cloudflareaccess.com`), for the Argo CD login (OIDC issuer) | 2027-01-01 | – | – |
+| `ACCESS_TEAM_NAME` | variable | both | Zero Trust team name (`<name>.cloudflareaccess.com`), for the Argo CD login (OIDC issuer) and Grafana (JWT issuer) | 2027-01-01 | – | – |
 
 The Azure sign-in uses OIDC (section 4): there is no Azure secret to store or renew.
 

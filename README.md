@@ -52,6 +52,7 @@ first and lets in only my email. Everything Cloudflare (tunnel, host names, logi
 | `k8s.valentinhoracek.com` | Kubernetes API | me |
 | `argocd.valentinhoracek.com` | Argo CD web interface (one GitHub login, see GitOps below) | me |
 | `status.valentinhoracek.com` | "platform is up" page, deployed by Argo CD from the GitOps repo | me |
+| `grafana.valentinhoracek.com` | Grafana: metrics and logs of the cluster (Grafana reads the Cloudflare login, no second login) | me |
 
 One-time setup in WSL:
 
@@ -111,13 +112,21 @@ to its `main` branch: a change merged there is live within about 3 minutes, and 
 cluster is put back ("self-heal").
 
 - **App of apps:** `up` creates one Argo CD app, `platform`, which reads `argocd/apps/` in the GitOps repo and
-  creates one app per file there. Adding an app = adding a file in GitOps; this repository does not change.
+  creates one app per file there. Adding an app that fits an existing project = adding a file in GitOps.
 - **Login:** `https://argocd.valentinhoracek.com`. Cloudflare Access asks for the GitHub login, then Cloudflare also
   logs me in to Argo CD (OIDC), so it is one login. Only my email is admin; there is no local `admin` account.
-- **What Argo CD may deploy:** only the kinds listed in `Ansible/roles/argocd/defaults/main.yml` (least privilege).
-  When an app in GitOps needs a new kind of object, add it there in the same change; otherwise the sync fails
-  with "forbidden". Details in [`Ansible/README.md`](Ansible/README.md).
-- **`up` checks it works:** it waits until the status page app is `Synced` and `Healthy`.
+- **What Argo CD may deploy** (least privilege, set in this repository, not in GitOps):
+  - only the kinds listed in `Ansible/roles/argocd/defaults/main.yml`, never Secrets, namespaces or RBAC;
+  - per group of apps, an AppProject: `apps` (status page), `monitoring`, `logging`, each only into its own
+    namespace and from its own chart repositories.
+
+  Namespaces, RBAC and Secrets the apps need come from Ansible (`Ansible/roles/platform_prereqs`). A new kind of
+  object or a new namespace is added here in the same change; otherwise the sync fails. Details in
+  [`Ansible/README.md`](Ansible/README.md).
+- **`up` checks it works:** it waits until every Argo CD app is `Synced` and `Healthy` and names the ones that are not.
+- **Monitoring** (GitOps, namespaces `monitoring` and `logging`): Prometheus, Alertmanager, Grafana, Loki and Fluent
+  Bit; data lives only as long as the server. Grafana at `https://grafana.valentinhoracek.com`: Cloudflare Access
+  asks for the GitHub login and hands Grafana a signed token; Grafana checks it and makes only my email admin.
 
 ## What runs at night
 
