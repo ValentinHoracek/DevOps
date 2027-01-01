@@ -17,7 +17,7 @@ spec:
       # Pinned like every image here: tag for people and Renovate, digest for what is pulled
       image:
         repository: {{ argocd_image }}
-        tag: {{ (argocd_version ~ '@' ~ argocd_digest) | to_json }}
+        tag: "{{ argocd_version }}@{{ argocd_digest }}"
       # High UID/GID for all Argo CD pods (Checkov CKV_K8S_40): no clash with users on the host. The image runs
       # under any UID (built for OpenShift's random UIDs).
       securityContext: &podsecurity
@@ -156,7 +156,7 @@ spec:
     redis:
       image:
         repository: {{ argocd_redis_image }}
-        tag: {{ (argocd_redis_version ~ '@' ~ argocd_redis_digest) | to_json }}
+        tag: "{{ argocd_redis_version }}@{{ argocd_redis_digest }}"
       resources:
         requests: {cpu: 10m, memory: 16Mi}
         limits: {cpu: 200m, memory: 64Mi}
