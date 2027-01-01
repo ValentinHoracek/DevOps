@@ -220,8 +220,10 @@ resource "cloudflare_zero_trust_access_application" "status" {
 }
 
 # Login INTO Argo CD: Cloudflare acts as the OIDC identity provider for Argo CD, so Argo CD gets the owner's
-# email in an ID token (no Dex, no GitHub OAuth app). PKCE: the browser proves it started the login itself,
-# so no client secret is needed (Argo CD keeps no secret; the secret Cloudflare makes stays unused in the state).
+# email in an ID token (no Dex, no GitHub OAuth app). PKCE: argocd-server proves it started the login itself
+# (the verifier stays in a browser cookie until the callback), so no client secret is needed (Argo CD keeps no
+# secret; the secret Cloudflare makes stays unused in the state). Argo CD 3.x logs in on the server and returns to
+# /auth/callback; the old browser-side /pkce/verify address is no longer used.
 resource "cloudflare_zero_trust_access_application" "argocd_sso" {
   account_id                = var.cloudflare_account_id
   name                      = "${var.label}-argocd-sso"
@@ -233,7 +235,7 @@ resource "cloudflare_zero_trust_access_application" "argocd_sso" {
 
   saas_app = {
     auth_type                        = "oidc"
-    redirect_uris                    = ["https://${local.argocd_hostname}/pkce/verify"]
+    redirect_uris                    = ["https://${local.argocd_hostname}/auth/callback"]
     grant_types                      = ["authorization_code_with_pkce"]
     scopes                           = ["openid", "email", "profile"]
     allow_pkce_without_client_secret = true
