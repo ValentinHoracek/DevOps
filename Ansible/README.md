@@ -9,10 +9,11 @@ Cloudflare Tunnel: the server has no open inbound port. Running it again changes
 |---|---|
 | `ansible.cfg` | Inventory, roles path, pipelining (fewer round trips through the tunnel) |
 | `inventories/platform/` | The only host `ssh.valentinhoracek.com` (user `devops`); `group_vars`: timezone, domain |
-| `playbooks/bootstrap.yml` | Applies roles `base`, `k3s` and `argocd` |
+| `playbooks/bootstrap.yml` | Applies roles `base`, `k3s`, `platform_prereqs` and `argocd` |
 | `roles/base/` | OS check, base packages, timezone; SSH hardening; automatic security updates (the full upgrade runs at first boot, in cloud-init) |
 | `roles/k3s/` | k3s (pinned version, secrets encryption), kubeconfig for `devops` |
-| `roles/argocd/` | Argo CD (k3s `HelmChart`), the root app `platform` that deploys the GitOps repo, and the wait for the status page |
+| `roles/platform_prereqs/` | What Argo CD may not make: namespaces, RBAC and Secrets for the apps (monitoring, logging, status page) |
+| `roles/argocd/` | Argo CD (k3s `HelmChart`), AppProjects, the root app `platform` that deploys the GitOps repo, and the wait for every app |
 
 ## What it does
 
@@ -25,6 +26,20 @@ Cloudflare Tunnel: the server has no open inbound port. Running it again changes
   sets `KUBECONFIG` to it at login, because the kubectl of k3s otherwise reads only `/etc/rancher/k3s/k3s.yaml`
   (root only). So `kubectl` works right after `ssh`; in a non-login shell (`ssh host kubectl ...`) add
   `KUBECONFIG=~/.kube/config`.
+- **Platform prerequisites** (`roles/platform_prereqs/defaults/main.yml`), before Argo CD so they exist when it syncs:
+  - **Namespaces** `monitoring`, `logging`, `status-page` (`platform_prereqs_namespaces`). Argo CD cannot create or
+    delete namespaces; a new app's namespace goes here in the same PR as its AppProject destination.
+  - **RBAC** for the charts' ServiceAccounts, from one list (`platform_prereqs_components`); the charts run with
+    `rbac.create: false`. Names: `<namespace>:<component>` for ClusterRoles/bindings, `<component>` for
+    Roles/bindings and ServiceAccounts; labels `app.kubernetes.io/managed-by: ansible`, `part-of`, `component`.
+    Cut down from the charts: the Prometheus Operator writes only in `monitoring` (plus the Service `prometheus-kubelet`
+    in `kube-system`); kube-state-metrics reads no Secrets or ConfigMaps; Grafana reads ConfigMaps in `monitoring` only.
+    List everything: `kubectl get clusterroles,roles,secrets -A -l app.kubernetes.io/managed-by=ansible`.
+    **A chart update that needs a new rule** shows `forbidden` in that pod's log: add the rule to the list.
+  - **Secrets** in `monitoring`: `grafana-auth` (Grafana's Cloudflare JWT check: the Access app's audience, the
+    issuer, owner email -> Admin, nobody else gets in), `alertmanager-config` (no receivers yet), `grafana-admin`
+    (random, made once, unusable: no login form). Values reach kubectl on stdin, never on a command line or in a
+    file, and only when they changed; Grafana is restarted when `grafana-auth` changed.
 - **Argo CD:** a `HelmChart` in `/var/lib/rancher/k3s/server/manifests/argocd.yaml` (k3s installs the chart by
   itself; file mode 0600, it contains the admin email). Chart, Argo CD and Redis images pinned by version and digest;
   Dex, notifications and ApplicationSets off; requests/limits for every pod (measured: Argo CD uses ~190 MiB).
@@ -66,7 +81,8 @@ Cloudflare Tunnel: the server has no open inbound port. Running it again changes
 
 Extra vars: `k3s_version`, `argocd_chart_version`, `argocd_version`, `argocd_digest`, `argocd_redis_version`,
 `argocd_redis_digest` (from `versions.json`), `argocd_oidc_client_id`, `argocd_oidc_issuer` (Terraform outputs),
-`argocd_admin_email` (secret `ACCESS_ALLOWED_EMAIL`).
+`argocd_admin_email` (secret `ACCESS_ALLOWED_EMAIL`), `grafana_access_aud` (Terraform output), `access_team_name`
+(variable `ACCESS_TEAM_NAME`).
 
 ## Running it by hand
 

@@ -1,0 +1,67 @@
+# Namespaces and RBAC for the platform apps (written by Ansible, role platform_prereqs). Argo CD makes none of
+# these: it cannot create namespaces, roles or bindings. Change roles/platform_prereqs/defaults/main.yml instead.
+{% for ns in platform_prereqs_namespaces %}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ ns.name }}
+  labels:
+    app.kubernetes.io/managed-by: ansible
+    app.kubernetes.io/part-of: {{ ns.name }}
+{% endfor %}
+{% for c in platform_prereqs_components %}
+{% set labels %}
+    app.kubernetes.io/managed-by: ansible
+    app.kubernetes.io/part-of: {{ c.namespace }}
+    app.kubernetes.io/component: {{ c.component }}
+{% endset %}
+{% if c.cluster_rules is defined %}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ c.namespace }}:{{ c.component }}
+  labels:
+{{ labels }}rules: {{ c.cluster_rules | to_json }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ c.namespace }}:{{ c.component }}
+  labels:
+{{ labels }}roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ c.namespace }}:{{ c.component }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ c.component }}
+    namespace: {{ c.namespace }}
+{% endif %}
+{% for ns, rules in (c.roles | default({})).items() %}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ c.component }}
+  namespace: {{ ns }}
+  labels:
+{{ labels }}rules: {{ rules | to_json }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ c.component }}
+  namespace: {{ ns }}
+  labels:
+{{ labels }}roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ c.component }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ c.component }}
+    namespace: {{ c.namespace }}
+{% endfor %}
+{% endfor %}

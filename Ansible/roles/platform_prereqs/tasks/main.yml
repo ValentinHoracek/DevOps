@@ -1,0 +1,127 @@
+---
+# roles/platform_prereqs/tasks/main.yml
+# Namespaces, RBAC and Secrets for the platform apps, before Argo CD deploys them. Running it again changes nothing.
+
+# no_log: the assert would print the admin email when it fails
+- name: Check the required variables
+  ansible.builtin.assert:
+    that:
+      - argocd_admin_email | default('') is match('^[^@\s\x27]+@[^@\s\x27]+$')
+      - grafana_access_aud | default('') is match('^[a-f0-9]{64}$')
+      - access_team_name | default('') is match('^[a-z0-9-]+$')
+    fail_msg: >-
+      Pass argocd_admin_email (secret ACCESS_ALLOWED_EMAIL), grafana_access_aud (Terraform output) and
+      access_team_name (variable ACCESS_TEAM_NAME) as extra vars.
+  no_log: true
+
+- name: Create the folder for the manifests
+  ansible.builtin.file:
+    path: "{{ platform_prereqs_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Write the namespaces and RBAC
+  ansible.builtin.template:
+    src: prereqs.yaml.j2
+    dest: "{{ platform_prereqs_dir }}/prereqs.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Apply the namespaces and RBAC
+  ansible.builtin.command: >-
+    k3s kubectl apply -f {{ platform_prereqs_dir }}/prereqs.yaml
+  register: platform_prereqs_applied
+  changed_when: platform_prereqs_applied.stdout_lines | reject('search', ' unchanged$') | list | length > 0
+
+# Secrets: values never on a command line or in a file. The manifest goes to kubectl on stdin from an environment
+# variable (printf is a bash builtin: no process shows it). Server-side apply: no last-applied annotation holding
+# the values. Applied only when the stored values differ, so an unchanged Secret reports "ok".
+- name: Read the current Secrets
+  ansible.builtin.command: >-
+    k3s kubectl -n {{ item.namespace }} get secret {{ item.name }} -o jsonpath={.data}
+  loop: "{{ platform_prereqs_secrets }}"
+  loop_control:
+    label: "{{ item.namespace }}/{{ item.name }}"
+  register: platform_prereqs_current
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Update the Secrets that differ
+  ansible.builtin.shell: |
+    set -o pipefail
+    printf '%s\n' "$MANIFEST" | k3s kubectl apply --server-side --field-manager=ansible -f -
+  args:
+    executable: /bin/bash
+  environment:
+    MANIFEST: >-
+      {{ {'apiVersion': 'v1', 'kind': 'Secret', 'type': 'Opaque',
+          'metadata': {'name': item.0.name, 'namespace': item.0.namespace,
+                       'labels': {'app.kubernetes.io/managed-by': 'ansible',
+                                  'app.kubernetes.io/part-of': item.0.namespace,
+                                  'app.kubernetes.io/component': item.0.component}},
+          'stringData': item.0.data} | to_json }}
+  loop: "{{ platform_prereqs_secrets | zip(platform_prereqs_current.results) | list }}"
+  loop_control:
+    label: "{{ item.0.namespace }}/{{ item.0.name }}"
+  when: >-
+    (item.1.stdout | default('', true) | from_json if item.1.stdout | default('') | length > 0 else {}) !=
+    dict(item.0.data.keys() | zip(item.0.data.values() | map('b64encode')))
+  register: platform_prereqs_updated
+  changed_when: true
+  no_log: true
+
+# Grafana reads the JWT settings only at start. Before its first start (Argo CD has not deployed it yet) there is
+# nothing to restart.
+- name: Restart the Deployments whose Secret changed
+  ansible.builtin.shell: |
+    set -o pipefail
+    if ! k3s kubectl -n {{ item.item.0.namespace }} get deployment {{ item.item.0.restart }} -o name >/dev/null 2>&1; then
+      echo absent; exit 0
+    fi
+    k3s kubectl -n {{ item.item.0.namespace }} rollout restart deployment {{ item.item.0.restart }}
+  args:
+    executable: /bin/bash
+  loop: "{{ platform_prereqs_updated.results | selectattr('changed', 'defined') | selectattr('changed') | list }}"
+  loop_control:
+    label: "{{ item.item.0.namespace }}/{{ item.item.0.restart | default('-') }}"
+  when: item.item.0.restart is defined
+  register: platform_prereqs_restart
+  changed_when: "'absent' not in platform_prereqs_restart.stdout"
+
+# Grafana's built-in admin: a random password made once on the server, never used (no login form); the chart
+# needs it (admin.existingSecret). Keys as the chart expects them.
+- name: Check for the Grafana admin Secret
+  ansible.builtin.command: >-
+    k3s kubectl -n monitoring get secret grafana-admin -o name
+  register: platform_prereqs_grafana_admin
+  changed_when: false
+  failed_when: false
+
+- name: Create the Grafana admin Secret
+  ansible.builtin.shell: |
+    set -o pipefail
+    password="$(head -c 24 /dev/urandom | base64 | tr -d '\n')"
+    k3s kubectl create -f - <<EOF
+    apiVersion: v1
+    kind: Secret
+    metadata:
+      name: grafana-admin
+      namespace: monitoring
+      labels:
+        app.kubernetes.io/managed-by: ansible
+        app.kubernetes.io/part-of: monitoring
+        app.kubernetes.io/component: grafana
+    type: Opaque
+    stringData:
+      admin-user: admin
+      admin-password: "$password"
+    EOF
+  args:
+    executable: /bin/bash
+  when: platform_prereqs_grafana_admin.rc != 0
+  changed_when: true
+  no_log: true

@@ -1,0 +1,142 @@
+---
+# roles/platform_prereqs/defaults/main.yml
+# What the platform apps need before Argo CD deploys them, and what Argo CD may not make itself: namespaces,
+# RBAC (Roles, ClusterRoles, bindings) and Secrets. Argo CD deploys the charts with rbac.create false; the charts
+# only make the ServiceAccounts, with the names below.
+
+# Every namespace an Argo CD app deploys into (Argo CD has no right on Namespaces). A new app's namespace goes
+# here in the same PR as its AppProject destination (roles/argocd, argocd_projects).
+platform_prereqs_namespaces:
+  - name: monitoring
+  - name: logging
+  - name: status-page
+
+# Written by the role on the server; the Secrets never go through a file
+platform_prereqs_dir: /etc/platform-prereqs
+
+# Names (owner, 2027-01-01): namespaced objects = <component> (ServiceAccount = Role = RoleBinding); cluster-wide
+# objects = <namespace>:<component> (ClusterRole = ClusterRoleBinding); Secrets = <component>-<purpose>.
+# Labels on everything the role makes: managed-by ansible, part-of <namespace>, component <component>.
+#
+# One entry per chart ServiceAccount that talks to the Kubernetes API:
+#   cluster_rules: a ClusterRole + ClusterRoleBinding <namespace>:<component> (rights in every namespace)
+#   roles: a Role + RoleBinding <component> in each namespace listed (rights in that namespace only)
+# Rules copied from the chart renders (kube-prometheus-stack 97.3.1, fluent-bit 0.59.1), then cut down.
+# A chart update that needs a new rule shows "forbidden" in that pod's log: add the rule here.
+# No API access (no entry): alertmanager, node-exporter, loki (its rules sidecar is off).
+platform_prereqs_components:
+  # The operator watches only namespace monitoring (chart value prometheusOperator.namespaces): it writes
+  # Prometheus and Alertmanager (StatefulSets, config Secrets, Services) there, and the kubelet Service in
+  # kube-system. The chart's ClusterRole gave it Secrets and StatefulSets in every namespace (owner, 2027-01-01).
+  - component: prometheus-operator
+    namespace: monitoring
+    cluster_rules:
+      - {apiGroups: [""], resources: [nodes], verbs: [list, watch]} # kubelet addresses for the kubelet Service
+      - {apiGroups: [""], resources: [namespaces], verbs: [get, list, watch]} # namespace selectors
+      - {apiGroups: [storage.k8s.io], resources: [storageclasses], verbs: [get]} # PVC templates
+    roles:
+      monitoring:
+        - apiGroups: [monitoring.coreos.com]
+          resources: [alertmanagers, alertmanagers/finalizers, prometheusagents, prometheusagents/finalizers,
+                      prometheuses, prometheuses/finalizers, thanosrulers, thanosrulers/finalizers]
+          verbs: [patch]
+        - apiGroups: [monitoring.coreos.com]
+          resources: [alertmanagers/status, alertmanagerconfigs/status, podmonitors/status, probes/status,
+                      prometheuses/status, prometheusagents/status, prometheusrules/status, scrapeconfigs/status,
+                      servicemonitors/status, thanosrulers/status]
+          verbs: [create, update, patch, delete]
+        - apiGroups: [monitoring.coreos.com]
+          resources: [alertmanagers/finalizers, prometheusagents/finalizers, prometheuses/finalizers,
+                      thanosrulers/finalizers]
+          verbs: [update]
+        - apiGroups: [monitoring.coreos.com]
+          resources: [alertmanagers, alertmanagerconfigs, podmonitors, probes, prometheusagents, prometheuses,
+                      prometheusrules, servicemonitors, scrapeconfigs, thanosrulers]
+          verbs: [get, list, watch]
+        - {apiGroups: [apps], resources: [statefulsets], verbs: [get, list, watch, create, update, patch, delete]}
+        - {apiGroups: [""], resources: [configmaps, secrets], verbs: [get, list, watch, create, update, delete]}
+        - {apiGroups: [""], resources: [pods], verbs: [list]}
+        - {apiGroups: [""], resources: [services, services/finalizers, endpoints], verbs: [get, create, update, delete]}
+        - {apiGroups: ["", events.k8s.io], resources: [events], verbs: [patch, create]}
+        - {apiGroups: [networking.k8s.io], resources: [ingresses], verbs: [get, list, watch]}
+      kube-system:
+        # Only the kubelet Service and its Endpoints (chart value prometheusOperator.kubeletService.name).
+        # create cannot be limited to a name; it fails for an object that already exists.
+        - {apiGroups: [""], resources: [services, endpoints], verbs: [create]}
+        - apiGroups: [""]
+          resources: [services, services/finalizers, endpoints]
+          resourceNames: ["{{ platform_prereqs_kubelet_service }}"]
+          verbs: [get, update, delete]
+
+  # Prometheus itself: finds and scrapes targets in every namespace. Read only, no Secrets.
+  - component: prometheus
+    namespace: monitoring
+    cluster_rules:
+      - {apiGroups: [""], resources: [nodes, nodes/metrics, services, endpoints, pods], verbs: [get, list, watch]}
+      - {apiGroups: [discovery.k8s.io], resources: [endpointslices], verbs: [get, list, watch]}
+      - {apiGroups: [networking.k8s.io], resources: [ingresses], verbs: [get, list, watch]}
+      - {nonResourceURLs: [/metrics, /metrics/cadvisor], verbs: [get]}
+
+  # kube-state-metrics: metrics about the objects in the cluster (list/watch). Left out (owner, 2027-01-01):
+  # secrets, configmaps (argocd-rbac-cm holds the admin email), certificatesigningrequests, leases and the webhook
+  # configurations; their collectors are off in the chart values (collectorsExclude).
+  - component: kube-state-metrics
+    namespace: monitoring
+    cluster_rules:
+      - {apiGroups: [""], verbs: [list, watch],
+         resources: [limitranges, namespaces, nodes, persistentvolumeclaims, persistentvolumes, pods,
+                     replicationcontrollers, resourcequotas, services]}
+      - {apiGroups: [apps], resources: [daemonsets, deployments, replicasets, statefulsets], verbs: [list, watch]}
+      - {apiGroups: [batch], resources: [cronjobs, jobs], verbs: [list, watch]}
+      - {apiGroups: [autoscaling], resources: [horizontalpodautoscalers], verbs: [list, watch]}
+      - {apiGroups: [discovery.k8s.io], resources: [endpointslices], verbs: [list, watch]}
+      - {apiGroups: [networking.k8s.io], resources: [ingresses, networkpolicies], verbs: [list, watch]}
+      - {apiGroups: [policy], resources: [poddisruptionbudgets], verbs: [list, watch]}
+      - {apiGroups: [storage.k8s.io], resources: [storageclasses, volumeattachments], verbs: [list, watch]}
+
+  # Grafana's sidecar loads dashboards and datasources from ConfigMaps in monitoring only (the chart's
+  # ClusterRole read ConfigMaps and Secrets in every namespace)
+  - component: grafana
+    namespace: monitoring
+    roles:
+      monitoring:
+        - {apiGroups: [""], resources: [configmaps], verbs: [get, list, watch]}
+
+  # Fluent Bit adds namespace and pod labels to every log line
+  - component: fluent-bit
+    namespace: logging
+    cluster_rules:
+      - {apiGroups: [""], resources: [namespaces, pods], verbs: [get, list, watch]}
+
+# Name of the kubelet Service the operator keeps in kube-system (chart value prometheusOperator.kubeletService.name)
+platform_prereqs_kubelet_service: prometheus-kubelet
+
+# Grafana login through Cloudflare Access (JWT in the header Cf-Access-Jwt-Assertion). Private or new per platform
+# life, so not in GitOps: the Access app's audience tag, the issuer (team domain) and the owner's email.
+platform_prereqs_grafana_deployment: grafana
+
+# Secrets the charts read (keys as the chart values expect them), kept up to date at every up. no_log everywhere.
+# restart: a Deployment in the same namespace to restart when the Secret changed (skipped while it does not exist).
+platform_prereqs_secrets:
+  - name: grafana-auth
+    namespace: monitoring
+    component: grafana
+    restart: "{{ platform_prereqs_grafana_deployment }}"
+    data:
+      # Cloudflare puts the audience in a list; Grafana 13.4.1 matches the string form against it (tested 2027-01-01:
+      # string and list both work; wrong aud, wrong issuer, other signing key -> 401)
+      GF_AUTH_JWT_EXPECT_CLAIMS: >-
+        {{ {'aud': grafana_access_aud, 'iss': 'https://' ~ access_team_name ~ '.cloudflareaccess.com'} | to_json }}
+      # Owner -> Admin; anyone else gets no role, which role_attribute_strict refuses (403). Not "|| 'None'":
+      # Grafana treats None as a valid role and logs that person in (tested 2027-01-01)
+      GF_AUTH_JWT_ROLE_ATTRIBUTE_PATH: "email == '{{ argocd_admin_email }}' && 'Admin'"
+  - name: alertmanager-config
+    namespace: monitoring
+    component: alertmanager
+    data:
+      # No receivers yet (owner): alerts are visible in Grafana and the Alertmanager UI only
+      alertmanager.yaml: |
+        route:
+          receiver: "null"
+        receivers:
+          - name: "null"
