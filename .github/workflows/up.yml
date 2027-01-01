@@ -1,7 +1,7 @@
 name: up
 
 # Starts the platform: server, firewall, Cloudflare Tunnel and Access; then configures the server through
-# the tunnel with Ansible (hardening, k3s, whoami test page).
+# the tunnel with Ansible (hardening, k3s, Argo CD). Argo CD then deploys everything in the GitOps repo.
 on:
   workflow_dispatch:
     inputs:
@@ -108,20 +108,43 @@ jobs:
           ANSIBLE_CORE_VERSION: ${{ steps.versions.outputs.ansible_core }}
         run: python -m pip install --quiet "ansible-core==${ANSIBLE_CORE_VERSION}"
 
-      # Hardening, k3s and the whoami test page, through the tunnel. Running it again changes nothing.
+      # Hardening, k3s and Argo CD, through the tunnel. Running it again changes nothing.
+      # The extra vars go in a file (mode 0600, deleted at the end), never on a command line: it holds the
+      # admin email. The OIDC values come straight from the Terraform state (initialised by tunnel-ssh).
       - name: Run Ansible
         working-directory: Ansible
         env:
           K3S_VERSION: ${{ steps.versions.outputs.k3s }}
-          WHOAMI_VERSION: ${{ steps.versions.outputs.whoami }}
-          WHOAMI_DIGEST: ${{ steps.versions.outputs.whoami_digest }}
+          ARGOCD_CHART_VERSION: ${{ steps.versions.outputs.argocd_chart }}
+          ARGOCD_VERSION: ${{ steps.versions.outputs.argocd }}
+          ARGOCD_DIGEST: ${{ steps.versions.outputs.argocd_digest }}
+          ARGOCD_REDIS_VERSION: ${{ steps.versions.outputs.argocd_redis }}
+          ARGOCD_REDIS_DIGEST: ${{ steps.versions.outputs.argocd_redis_digest }}
+          ARGOCD_ADMIN_EMAIL: ${{ secrets.ACCESS_ALLOWED_EMAIL }}
         run: |
-          set -o pipefail
-          ansible-playbook playbooks/bootstrap.yml \
-            -e "k3s_version=${K3S_VERSION}" \
-            -e "whoami_version=${WHOAMI_VERSION}" \
-            -e "whoami_digest=${WHOAMI_DIGEST}" \
-            | tee "${RUNNER_TEMP}/ansible.log"
+          set -euo pipefail
+          ARGOCD_OIDC_CLIENT_ID="$(terraform -chdir=../Terraform output -raw argocd_oidc_client_id)"
+          ARGOCD_OIDC_ISSUER="$(terraform -chdir=../Terraform output -raw argocd_oidc_issuer)"
+          echo "::add-mask::${ARGOCD_OIDC_CLIENT_ID}"
+          echo "::add-mask::${ARGOCD_OIDC_ISSUER}"
+          export ARGOCD_OIDC_CLIENT_ID ARGOCD_OIDC_ISSUER
+
+          vars="$(umask 077 && mktemp "${RUNNER_TEMP}/ansible-vars.XXXXXX")"
+          trap 'rm -f "$vars"' EXIT
+          # jq reads the values from the environment ($ENV), so they are not in its arguments either
+          jq -n '{
+            k3s_version: $ENV.K3S_VERSION,
+            argocd_chart_version: $ENV.ARGOCD_CHART_VERSION,
+            argocd_version: $ENV.ARGOCD_VERSION,
+            argocd_digest: $ENV.ARGOCD_DIGEST,
+            argocd_redis_version: $ENV.ARGOCD_REDIS_VERSION,
+            argocd_redis_digest: $ENV.ARGOCD_REDIS_DIGEST,
+            argocd_oidc_client_id: $ENV.ARGOCD_OIDC_CLIENT_ID,
+            argocd_oidc_issuer: $ENV.ARGOCD_OIDC_ISSUER,
+            argocd_admin_email: $ENV.ARGOCD_ADMIN_EMAIL
+          }' > "$vars"
+
+          ansible-playbook playbooks/bootstrap.yml -e "@${vars}" | tee "${RUNNER_TEMP}/ansible.log"
 
       - name: Summary
         if: ${{ !cancelled() }}
@@ -137,5 +160,6 @@ jobs:
             echo "| Ansible | \`${recap:-no recap, see the log}\` |"
             echo "| SSH | \`ssh ${HOST}\` |"
             echo "| Kubernetes API | k8s.${domain} (cloudflared access tcp, see README) |"
-            echo "| Test page | https://whoami.${domain} |"
+            echo "| Argo CD | https://argocd.${domain} |"
+            echo "| Status page | https://status.${domain} |"
           } >> "$GITHUB_STEP_SUMMARY"

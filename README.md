@@ -4,10 +4,11 @@ An on-demand platform on Linode: start it when I need CI/CD, deployment and moni
 destroy it when I'm done, so it costs nothing while unused. It is also my learning and showcase project
 (Terraform, GitHub Actions, Ansible, and later Kubernetes with k3s, Helm, Jenkins, Argo CD and monitoring).
 
-**Now:** one hardened Ubuntu 24.04 server running an empty k3s (Kubernetes) cluster and a test page, with
-**no open inbound port**. Every way in (SSH, Kubernetes API, web) goes through Cloudflare Tunnel with my GitHub login
-in front. Created and destroyed by GitHub Actions, configured by Ansible, Terraform state in Azure, nightly
-auto-destroy. **Next:** deploy my applications with Helm and Argo CD.
+**Now:** one hardened Ubuntu 24.04 server running k3s (Kubernetes) and **Argo CD**, with **no open inbound port**.
+Every way in (SSH, Kubernetes API, web) goes through Cloudflare Tunnel with my GitHub login in front. Created and
+destroyed by GitHub Actions, configured by Ansible, Terraform state in Azure, nightly auto-destroy. What runs in the
+cluster comes from git: Argo CD deploys my [GitOps repository](https://github.com/ValentinHoracek/GitOps) (GitOps).
+**Next:** monitoring (Prometheus, Grafana, Loki), deployed the same way.
 
 ## Tools
 
@@ -19,7 +20,7 @@ auto-destroy. **Next:** deploy my applications with Helm and Argo CD.
 [![ansible-lint](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.ansible_lint.version&label=ansible-lint&color=EE0000&logo=ansible)](https://github.com/ansible/ansible-lint)
 [![cloudflared](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.cloudflared.version&label=cloudflared&color=F38020&logo=cloudflare&logoColor=white)](https://github.com/cloudflare/cloudflared)
 [![k3s](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.k3s.version&label=k3s&color=FFC61C&logo=k3s&logoColor=black)](https://k3s.io/)
-[![whoami](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.whoami.version&label=whoami&color=24A1C1&logo=traefikproxy&logoColor=white)](https://github.com/traefik/whoami)
+[![Argo CD](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FValentinHoracek%2FDevOps%2Fmain%2Fversions.json&query=%24.argocd.version&label=Argo%20CD&color=EF7B4D&logo=argo&logoColor=white)](https://argo-cd.readthedocs.io/)
 
 The badges read [`versions.json`](versions.json), the single source of tool versions: the workflows use the same
 file, so a badge always shows the version the pipeline really runs. Renovate keeps everything up to date by pull
@@ -32,7 +33,7 @@ All from **Actions** in GitHub, on branch `main`.
 
 | I want to | Run | Notes |
 |---|---|---|
-| Start the platform | **up** | Creates the server, firewall, Cloudflare Tunnel and login; then Ansible hardens the server and installs k3s and the test page (about 5–8 min) |
+| Start the platform | **up** | Creates the server, firewall, Cloudflare Tunnel and login; then Ansible hardens the server and installs k3s and Argo CD, which deploys the GitOps repo (about 8–12 min) |
 | Start it and keep it overnight | **up**, tick *skip_tonight_destroy* | Skips only tonight's nightly destroy; the next night destroys it as usual |
 | Stop the platform now | **down** (mode `destroy`) | Destroys at once, also when the server is marked to keep tonight |
 | Test the nightly logic | **down** (mode `simulate-nightly` or `simulate-watchdog`) | Optional *simulate_time* (Prague local time, e.g. `2026-12-11T02:30`) |
@@ -46,7 +47,8 @@ first and lets in only my email. Everything Cloudflare (tunnel, host names, logi
 |---|---|---|
 | `ssh.valentinhoracek.com` | SSH as `devops` | me (GitHub login) and the GitHub runner (service token) |
 | `k8s.valentinhoracek.com` | Kubernetes API | me |
-| `whoami.valentinhoracek.com` | test page (k3s → Traefik → whoami) | me |
+| `argocd.valentinhoracek.com` | Argo CD web interface (one GitHub login, see GitOps below) | me |
+| `status.valentinhoracek.com` | "platform is up" page, deployed by Argo CD from the GitOps repo | me |
 
 One-time setup in WSL:
 
@@ -90,8 +92,29 @@ The kubeconfig points at `https://127.0.0.1:6443`: the tunnel in terminal 1 carr
 
 ### Emergency
 
+**Argo CD or its login broken:** the cluster is still reachable with kubectl (above). See the apps with
+`kubectl -n argocd get applications`, or use the Argo CD CLI without its server: `argocd --core app list`
+(it talks to the Kubernetes API with your kubeconfig). If the Cloudflare OIDC login (PKCE) itself fails, a client
+secret can be switched on, see [`Ansible/README.md`](Ansible/README.md) ("Fallback login").
+
 **Tunnel or login broken:** Linode Cloud Manager → the server → power off → **Reset Root Password** →
 boot → **Launch LISH Console** → log in as root. The server has no password until you set one this way.
+
+## GitOps: what runs in the cluster
+
+Two repositories: this one builds the platform (server, k3s, Argo CD, Cloudflare); the
+[GitOps repository](https://github.com/ValentinHoracek/GitOps) says what runs on it. Argo CD keeps the cluster equal
+to its `main` branch: a change merged there is live within about 3 minutes, and a change made by hand in the
+cluster is put back ("self-heal").
+
+- **App of apps:** `up` creates one Argo CD app, `platform`, which reads `argocd/apps/` in the GitOps repo and
+  creates one app per file there. Adding an app = adding a file in GitOps; this repository does not change.
+- **Login:** `https://argocd.valentinhoracek.com`. Cloudflare Access asks for the GitHub login, then Cloudflare also
+  logs me in to Argo CD (OIDC), so it is one login. Only my email is admin; there is no local `admin` account.
+- **What Argo CD may deploy:** only the kinds listed in `Ansible/roles/argocd/defaults/main.yml` (least privilege).
+  When an app in GitOps needs a new kind of object, add it there in the same change; otherwise the sync fails
+  with "forbidden". Details in [`Ansible/README.md`](Ansible/README.md).
+- **`up` checks it works:** it waits until the status page app is `Synced` and `Healthy`.
 
 ## What runs at night
 
@@ -124,8 +147,10 @@ A forgotten server costs at most $12 per month, and the nightly destroy and watc
 - **Run summary** of `up` / `down`: what was created or destroyed.
 - **Linode Cloud Manager:** the server (`devops-server`) and its firewall (`devops-server-fw`).
 - **Cloudflare:** Zero Trust → Networks → Tunnels (`devops-server`), Access → Applications (`devops-server-ssh`,
-  `devops-server-k8s`, `devops-server-whoami`), service token `devops-server-runner`; DNS records `ssh`, `k8s`, `whoami`.
+  `devops-server-k8s`, `devops-server-argocd`, `devops-server-status`, and the OIDC app `devops-server-argocd-sso`),
+  service token `devops-server-runner`; DNS records `ssh`, `k8s`, `argocd`, `status`.
 - **The cluster:** `kubectl get all -A` (see kubectl from WSL), or on the server `kubectl get all -A`.
+- **The apps:** the Argo CD web interface, or `kubectl -n argocd get applications`.
 - **Azure:** Terraform state in storage account `stdevopstfstate8836a5`, container `tfstate`, blob `platform.tfstate`
   (versioned, 14-day soft delete).
 
@@ -134,6 +159,8 @@ A forgotten server costs at most $12 per month, and the nightly destroy and watc
 On every push and pull request: Terraform checks (fmt, validate, TFLint, Checkov), Ansible checks
 (syntax, ansible-lint, Checkov) and workflow lint (actionlint, and `scripts/check-image-pins.sh`: every container
 image pinned by digest). On pull requests, a read-only Terraform plan is posted as a PR comment.
+The Argo CD chart's own manifests are not part of these checks; what Checkov finds in them and why is in
+[`Ansible/README.md`](Ansible/README.md).
 
 ## More
 

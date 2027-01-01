@@ -26,9 +26,6 @@ outputs:
   k3s:
     description: k3s version (without "v", e.g. 1.37.3+k3s1)
     value: ${{ steps.read.outputs.k3s }}
-  whoami:
-    description: traefik/whoami image tag (e.g. v1.12.0)
-    value: ${{ steps.read.outputs.whoami }}
   argocd_chart:
     description: Argo CD Helm chart version (argo-cd from https://argoproj.github.io/argo-helm, e.g. 10.20.14)
     value: ${{ steps.read.outputs.argocd_chart }}
@@ -47,9 +44,6 @@ outputs:
   actionlint_digest:
     description: actionlint container image digest (sha256:…)
     value: ${{ steps.read.outputs.actionlint_digest }}
-  whoami_digest:
-    description: traefik/whoami image digest (sha256:…)
-    value: ${{ steps.read.outputs.whoami_digest }}
   argocd_digest:
     description: Argo CD image digest (sha256:…)
     value: ${{ steps.read.outputs.argocd_digest }}
@@ -65,7 +59,7 @@ runs:
       run: |
         set -euo pipefail
         file="${GITHUB_WORKSPACE}/versions.json"
-        for tool in terraform tflint checkov actionlint ansible_core ansible_lint cloudflared k3s whoami argocd_chart argocd argocd_redis; do
+        for tool in terraform tflint checkov actionlint ansible_core ansible_lint cloudflared k3s argocd_chart argocd argocd_redis; do
           version="$(jq -r --arg t "$tool" '.[$t].version // empty' "$file")"
           if [[ -z "$version" ]]; then
             echo "::error file=versions.json::No version for '$tool'"
@@ -74,7 +68,7 @@ runs:
           echo "$tool=$version" >> "$GITHUB_OUTPUT"
         done
         # Container images are pinned by digest too (Renovate updates it together with the version)
-        for tool in tflint checkov actionlint whoami argocd argocd_redis; do
+        for tool in tflint checkov actionlint argocd argocd_redis; do
           digest="$(jq -r --arg t "$tool" '.[$t].digest // empty' "$file")"
           if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
             echo "::error file=versions.json::No valid digest for '$tool'"
