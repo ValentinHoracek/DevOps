@@ -1,7 +1,8 @@
 name: Platform up
 
 # Starts the platform: server, firewall, Cloudflare Tunnel and Access; then configures the server through
-# the tunnel with Ansible (hardening, k3s, Argo CD). Argo CD then deploys everything in the GitOps repo.
+# the tunnel with Ansible (hardening, k3s, namespaces/RBAC/Secrets for the apps, Argo CD). Argo CD then deploys
+# everything in the GitOps repo.
 # Reusable only: started by "up" or "up (keep tonight)". Those have no inputs on purpose (Checkov CKV_GHA_7:
 # a run started by hand must not change what the pipeline does), so the choice is which workflow to run.
 on:
@@ -112,7 +113,8 @@ jobs:
 
       # Hardening, k3s and Argo CD, through the tunnel. Running it again changes nothing.
       # The extra vars go in a file (mode 0600, deleted at the end), never on a command line: it holds the
-      # admin email. The OIDC values come straight from the Terraform state (initialised by tunnel-ssh).
+      # admin email. The OIDC values and Grafana's Access audience come straight from the Terraform state
+      # (initialised by tunnel-ssh).
       - name: Run Ansible
         working-directory: Ansible
         env:
@@ -123,13 +125,16 @@ jobs:
           ARGOCD_REDIS_VERSION: ${{ steps.versions.outputs.argocd_redis }}
           ARGOCD_REDIS_DIGEST: ${{ steps.versions.outputs.argocd_redis_digest }}
           ARGOCD_ADMIN_EMAIL: ${{ secrets.ACCESS_ALLOWED_EMAIL }}
+          ACCESS_TEAM_NAME: ${{ vars.ACCESS_TEAM_NAME }}
         run: |
           set -euo pipefail
           ARGOCD_OIDC_CLIENT_ID="$(terraform -chdir=../Terraform output -raw argocd_oidc_client_id)"
           ARGOCD_OIDC_ISSUER="$(terraform -chdir=../Terraform output -raw argocd_oidc_issuer)"
+          GRAFANA_ACCESS_AUD="$(terraform -chdir=../Terraform output -raw grafana_access_aud)"
           echo "::add-mask::${ARGOCD_OIDC_CLIENT_ID}"
           echo "::add-mask::${ARGOCD_OIDC_ISSUER}"
-          export ARGOCD_OIDC_CLIENT_ID ARGOCD_OIDC_ISSUER
+          echo "::add-mask::${GRAFANA_ACCESS_AUD}"
+          export ARGOCD_OIDC_CLIENT_ID ARGOCD_OIDC_ISSUER GRAFANA_ACCESS_AUD
 
           vars="$(umask 077 && mktemp "${RUNNER_TEMP}/ansible-vars.XXXXXX")"
           trap 'rm -f "$vars"' EXIT
@@ -143,7 +148,9 @@ jobs:
             argocd_redis_digest: $ENV.ARGOCD_REDIS_DIGEST,
             argocd_oidc_client_id: $ENV.ARGOCD_OIDC_CLIENT_ID,
             argocd_oidc_issuer: $ENV.ARGOCD_OIDC_ISSUER,
-            argocd_admin_email: $ENV.ARGOCD_ADMIN_EMAIL
+            argocd_admin_email: $ENV.ARGOCD_ADMIN_EMAIL,
+            grafana_access_aud: $ENV.GRAFANA_ACCESS_AUD,
+            access_team_name: $ENV.ACCESS_TEAM_NAME
           }' > "$vars"
 
           ansible-playbook playbooks/bootstrap.yml -e "@${vars}" | tee "${RUNNER_TEMP}/ansible.log"
@@ -163,5 +170,6 @@ jobs:
             echo "| SSH | \`ssh ${HOST}\` |"
             echo "| Kubernetes API | k8s.${domain} (cloudflared access tcp, see README) |"
             echo "| Argo CD | https://argocd.${domain} |"
+            echo "| Grafana | https://grafana.${domain} |"
             echo "| Status page | https://status.${domain} |"
           } >> "$GITHUB_STEP_SUMMARY"

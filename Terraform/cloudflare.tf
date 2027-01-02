@@ -58,6 +58,13 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "server" {
         }
       },
       {
+        hostname = local.grafana_hostname
+        service  = "http://127.0.0.1:80"
+        origin_request = {
+          http_host_header = local.grafana_hostname
+        }
+      },
+      {
         service = "http_status:404"
       },
     ]
@@ -102,6 +109,16 @@ resource "cloudflare_dns_record" "status" {
   proxied = true
   ttl     = 1
   comment = "DevOps platform: status page through Cloudflare Tunnel (created by up, removed by down)"
+}
+
+resource "cloudflare_dns_record" "grafana" {
+  zone_id = var.cloudflare_zone_id
+  name    = local.grafana_hostname
+  type    = "CNAME"
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.server.id}.cfargotunnel.com"
+  proxied = true
+  ttl     = 1
+  comment = "DevOps platform: Grafana through Cloudflare Tunnel (created by up, removed by down)"
 }
 
 # Login for machines: the GitHub runner uses it to reach SSH (Ansible). New at every up.
@@ -205,6 +222,27 @@ resource "cloudflare_zero_trust_access_application" "status" {
   account_id                = var.cloudflare_account_id
   name                      = "${var.label}-status"
   domain                    = local.status_hostname
+  type                      = "self_hosted"
+  session_duration          = "24h"
+  allowed_idps              = [var.access_github_idp_id]
+  auto_redirect_to_identity = true
+  app_launcher_visible      = false
+
+  policies = [
+    {
+      id         = cloudflare_zero_trust_access_policy.owner.id
+      precedence = 1
+    },
+  ]
+}
+
+# Grafana: owner only. Grafana itself logs the owner in from the token Cloudflare adds to every request
+# (Cf-Access-Jwt-Assertion): it checks the signature against the team's public keys and that the token's audience
+# is this app (output grafana_access_aud). No OIDC app, no secret.
+resource "cloudflare_zero_trust_access_application" "grafana" {
+  account_id                = var.cloudflare_account_id
+  name                      = "${var.label}-grafana"
+  domain                    = local.grafana_hostname
   type                      = "self_hosted"
   session_duration          = "24h"
   allowed_idps              = [var.access_github_idp_id]

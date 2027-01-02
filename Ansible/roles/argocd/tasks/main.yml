@@ -132,6 +132,22 @@
     group: root
     mode: "0700"
 
+# The projects first: the root app and every app it creates name one of them
+- name: Write the AppProjects
+  ansible.builtin.template:
+    src: appprojects.yaml.j2
+    dest: "{{ argocd_root_app_dir }}/appprojects.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+
+# "default" already exists (Argo CD makes it): apply replaces its lists with the empty ones
+- name: Apply the AppProjects
+  ansible.builtin.command: >-
+    k3s kubectl apply -f {{ argocd_root_app_dir }}/appprojects.yaml
+  register: argocd_projects_applied
+  changed_when: argocd_projects_applied.stdout_lines | reject('search', ' unchanged$') | list | length > 0
+
 - name: Write the root app "platform"
   ansible.builtin.template:
     src: root-app.yaml.j2
@@ -147,22 +163,36 @@
   register: argocd_root_app
   changed_when: "'unchanged' not in argocd_root_app.stdout"
 
-- name: Wait until the check app is Synced and Healthy ({{ argocd_check_app }})
-  ansible.builtin.command: >-
-    k3s kubectl -n {{ argocd_namespace }} get application {{ argocd_check_app }}
-    -o jsonpath={.status.sync.status}/{.status.health.status}
-  register: argocd_check
-  until: argocd_check.stdout == "Synced/Healthy"
-  retries: "{{ argocd_check_retries }}"
-  delay: "{{ argocd_check_delay }}"
+# Every app, the root app included: one line "name=Sync/Health" each. A new app has no status yet ("name=/"),
+# so it counts as not ready until Argo CD has synced it.
+- name: Wait until every Argo CD app is Synced and Healthy
+  ansible.builtin.command:
+    argv:
+      - k3s
+      - kubectl
+      - -n
+      - "{{ argocd_namespace }}"
+      - get
+      - applications
+      - -o
+      - 'jsonpath={range .items[*]}{.metadata.name}={.status.sync.status}/{.status.health.status}{"\n"}{end}'
+  register: argocd_apps
+  until: >-
+    argocd_apps.stdout_lines | length > 1 and
+    argocd_apps.stdout_lines | reject('search', '=Synced/Healthy$') | list | length == 0
+  retries: "{{ argocd_apps_retries }}"
+  delay: "{{ argocd_apps_delay }}"
   changed_when: false
   failed_when: false
 
-- name: Fail with a clear message when the check app is not ready ({{ argocd_check_app }})
+- name: Fail with a clear message when an app is not ready
   ansible.builtin.assert:
-    that: argocd_check.stdout == "Synced/Healthy"
+    that:
+      - argocd_apps.stdout_lines | length > 1
+      - argocd_apps.stdout_lines | reject('search', '=Synced/Healthy$') | list | length == 0
     fail_msg: >-
-      Argo CD app '{{ argocd_check_app }}' is '{{ argocd_check.stdout | default('missing', true) }}' (want Synced/Healthy)
-      after {{ (argocd_check_retries | int) * (argocd_check_delay | int) // 60 }} min.
-      Check: k3s kubectl -n {{ argocd_namespace }} get applications; a broken manifest on GitOps main shows as OutOfSync or Degraded.
-    success_msg: Argo CD deployed '{{ argocd_check_app }}' from git.
+      Not Synced/Healthy after {{ (argocd_apps_retries | int) * (argocd_apps_delay | int) // 60 }} min:
+      {{ argocd_apps.stdout_lines | reject('search', '=Synced/Healthy$') | list | join(', ') | default('no apps', true) }}.
+      Check: k3s kubectl -n {{ argocd_namespace }} get applications; a broken manifest on GitOps main shows as
+      OutOfSync or Degraded, a kind outside the app's project as a sync error.
+    success_msg: "Argo CD deployed every app from git: {{ argocd_apps.stdout_lines | join(', ') }}"

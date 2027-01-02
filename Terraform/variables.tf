@@ -53,9 +53,9 @@ variable "domain" {
 }
 
 variable "server_type" {
-  description = "Linode plan of the platform server (g6-standard-1 = Linode 2 GB)"
+  description = "Linode plan of the platform server (g6-standard-2 = Linode 4 GB, 2 vCPU)"
   type        = string
-  default     = "g6-standard-1"
+  default     = "g6-standard-2"
 }
 
 variable "region" {

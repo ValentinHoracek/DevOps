@@ -33,6 +33,19 @@ output "status_hostname" {
   value       = local.status_hostname
 }
 
+output "grafana_hostname" {
+  description = "Grafana host name (owner only)"
+  value       = local.grafana_hostname
+}
+
+# Sensitive only to keep it out of the public logs. New for every platform life (the Access app is made by up),
+# stable within it; Ansible passes it to Grafana, which accepts only tokens for this audience.
+output "grafana_access_aud" {
+  description = "Audience tag of the Grafana Access app (the aud claim Grafana expects in Cf-Access-Jwt-Assertion)"
+  value       = cloudflare_zero_trust_access_application.grafana.aud
+  sensitive   = true
+}
+
 # Sensitive only to keep them out of the public logs: PKCE needs no secret, but nothing else needs to see them.
 output "argocd_oidc_client_id" {
   description = "Client ID of the Cloudflare Access OIDC app Argo CD logs in with"

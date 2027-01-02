@@ -161,7 +161,7 @@ az role assignment create --assignee $PLAN_APP_ID --role "Storage Blob Data Read
 | `CLOUDFLARE_API_TOKEN` | secret | `platform-plan` | Cloudflare token `devops-platform-plan` (section 7, read only) | 2026-12-10 | **2027-06-10** | same |
 | `ACCESS_ALLOWED_EMAIL` | secret | both | the only email Cloudflare Access lets in (a secret so logs mask it) | 2026-12-10 | – | – |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `ACCESS_GITHUB_IDP_ID` | variable | both | Cloudflare account, zone `valentinhoracek.com`, GitHub login method (section 7) | 2026-12-10 | – | – |
-| `ACCESS_TEAM_NAME` | variable | both | Zero Trust team name (`<name>.cloudflareaccess.com`), for the Argo CD login (OIDC issuer) | 2027-01-01 | – | – |
+| `ACCESS_TEAM_NAME` | variable | both | Zero Trust team name (`<name>.cloudflareaccess.com`), for the Argo CD login (OIDC issuer) and Grafana (JWT issuer) | 2027-01-01 | – | – |
 
 The Azure sign-in uses OIDC (section 4): there is no Azure secret to store or renew.
 
@@ -222,14 +222,14 @@ Rules → Transform Rules → Response Header Transform Rules (2 of 10 used):
 | Rule | Filter (expression) | Headers |
 |---|---|---|
 | `Security headers` (portfolio) | `(http.host in {"valentinhoracek.com" "www.valentinhoracek.com"})` | strict CSP for the static portfolio, X-Frame-Options, COOP, Referrer-Policy, Permissions-Policy; removes Access-Control-Allow-Origin |
-| `Platform app headers` | `(http.host in {"argocd.valentinhoracek.com" "status.valentinhoracek.com"})` | `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()` |
+| `Platform app headers` | `(http.host in {"argocd.valentinhoracek.com" "status.valentinhoracek.com" "grafana.valentinhoracek.com"})` | `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()` |
 
 - **Why two rules:** the portfolio's CSP (`default-src 'none'`, no scripts) would break Argo CD's web interface and the
   status page's inline style. The platform rule has **no CSP**.
 - HSTS and `X-Content-Type-Options: nosniff` come for every host from SSL/TLS → Edge Certificates → HSTS.
 - **When the status page is removed** (it is a test app): take `status.` out of the `Platform app headers` filter.
   If a CSP is ever added for platform hosts, the status page needs a stylesheet file or `style-src 'unsafe-inline'`.
-- **New platform web host** (e.g. Grafana): add it to the `Platform app headers` filter.
+- **New platform web host:** add it to the `Platform app headers` filter (`grafana.` added 2027-01-01, phase 4).
 
 **Verified (2026-12-31):** the portfolio's headers (apex 200, www 301) are identical before and after; the platform
 rule is checked when the platform is up.

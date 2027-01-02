@@ -22,31 +22,92 @@ argocd_gitops_revision: main
 argocd_gitops_path: argocd/apps
 argocd_root_app_dir: /etc/argocd-bootstrap
 
-# What Argo CD may touch in the cluster: the only list to change when GitOps gets a new kind of object.
-# The template builds both the RBAC rules (ClusterRoles of controller and server) and resource.inclusions
-# (the kinds the controller watches) from it, so the two always match. A kind missing here makes the sync
-# fail with "forbidden" and "up" stop at the Synced/Healthy check.
+# What Argo CD may touch in the cluster AT ALL (layer 1, Kubernetes RBAC): the union of what every AppProject
+# below allows. The template builds both the RBAC rules (ClusterRoles of controller and server) and
+# resource.inclusions (the kinds the controller watches) from it, so the two always match. A kind missing here
+# makes the sync fail with "forbidden" and "up" stop at the Synced/Healthy check.
+# Never here: Secrets and RBAC kinds (Role, ClusterRole, bindings). Ansible makes those (role platform_prereqs),
+# so Argo CD can neither read Secrets nor give anything rights. Namespaces are made by Ansible too.
 # manage: Argo CD creates, changes and deletes these (they are in git).
+# names (optional): update/patch/delete only these objects; create and read stay open (create cannot be limited
+# by name, and it fails for an object that exists, so Argo CD cannot take over someone else's CRD).
 argocd_managed_resources:
   - group: ""
-    resources: {namespaces: Namespace, configmaps: ConfigMap, services: Service}
+    resources: {configmaps: ConfigMap, services: Service, serviceaccounts: ServiceAccount}
   - group: apps
-    resources: {deployments: Deployment}
+    resources: {deployments: Deployment, daemonsets: DaemonSet, statefulsets: StatefulSet}
   - group: networking.k8s.io
     resources: {ingresses: Ingress, networkpolicies: NetworkPolicy}
   - group: argoproj.io
     resources: {applications: Application} # the root app "platform" creates one Application per app
-# observe: read only, for health and the resource tree (Deployment -> ReplicaSet -> Pod)
+  - group: monitoring.coreos.com # objects of the Prometheus Operator (project monitoring)
+    resources:
+      prometheuses: Prometheus
+      alertmanagers: Alertmanager
+      prometheusrules: PrometheusRule
+      servicemonitors: ServiceMonitor
+  - group: apiextensions.k8s.io # the operator's CRDs (project monitoring only)
+    resources: {customresourcedefinitions: CustomResourceDefinition}
+    names:
+      - alertmanagerconfigs.monitoring.coreos.com
+      - alertmanagers.monitoring.coreos.com
+      - podmonitors.monitoring.coreos.com
+      - probes.monitoring.coreos.com
+      - prometheusagents.monitoring.coreos.com
+      - prometheuses.monitoring.coreos.com
+      - prometheusrules.monitoring.coreos.com
+      - scrapeconfigs.monitoring.coreos.com
+      - servicemonitors.monitoring.coreos.com
+      - thanosrulers.monitoring.coreos.com
+# observe: read only, for health and the resource tree (Deployment -> ReplicaSet -> Pod, StatefulSet -> volume)
 argocd_observed_resources:
   - group: ""
-    resources: {pods: Pod}
+    resources: {pods: Pod, persistentvolumeclaims: PersistentVolumeClaim}
   - group: apps
-    resources: {replicasets: ReplicaSet}
+    resources: {replicasets: ReplicaSet, controllerrevisions: ControllerRevision}
 
-# "up" waits until this app is Synced and Healthy: proof that git -> Argo CD -> cluster works
-argocd_check_app: status-page
-argocd_check_retries: 60 # x 10 s = 10 min
-argocd_check_delay: 10
+# What each group of apps may do (layer 2, AppProjects): every Application names its project, and Argo CD refuses
+# anything outside it. Kept here (reviewed DevOps PRs), not in the GitOps repo: whoever can write to GitOps
+# (later Jenkins) must not be able to widen a project. kinds: namespaced kinds; cluster_kinds: cluster-wide.
+# The project "default" exists in every Argo CD and allows everything: it is emptied, so no app can use it.
+argocd_projects:
+  - name: platform
+    description: The root app; creates only the Application objects listed in the GitOps repo
+    repos: ["{{ argocd_gitops_repo }}"]
+    namespaces: ["{{ argocd_namespace }}"]
+    kinds: [argoproj.io/Application]
+  - name: apps
+    description: Applications (today the status page)
+    repos: ["{{ argocd_gitops_repo }}"]
+    namespaces: [status-page]
+    kinds: [/ConfigMap, /Service, apps/Deployment, networking.k8s.io/Ingress, networking.k8s.io/NetworkPolicy]
+  - name: monitoring
+    description: Metrics, alerts and Grafana (kube-prometheus-stack); the only project allowed CRDs
+    repos: ["{{ argocd_gitops_repo }}", https://prometheus-community.github.io/helm-charts]
+    namespaces: [monitoring]
+    kinds:
+      - /ConfigMap
+      - /Service
+      - /ServiceAccount
+      - apps/Deployment
+      - apps/DaemonSet
+      - networking.k8s.io/Ingress
+      - networking.k8s.io/NetworkPolicy
+      - monitoring.coreos.com/Prometheus
+      - monitoring.coreos.com/Alertmanager
+      - monitoring.coreos.com/PrometheusRule
+      - monitoring.coreos.com/ServiceMonitor
+    cluster_kinds: [apiextensions.k8s.io/CustomResourceDefinition]
+  - name: logging
+    description: Logs (Loki, Fluent Bit); namespaced kinds only
+    repos: ["{{ argocd_gitops_repo }}", https://grafana.github.io/helm-charts, https://fluent.github.io/helm-charts]
+    namespaces: [logging]
+    kinds: [/ConfigMap, /Service, /ServiceAccount, apps/StatefulSet, apps/DaemonSet, networking.k8s.io/NetworkPolicy]
+
+# "up" waits until EVERY Argo CD app is Synced and Healthy: proof that git -> Argo CD -> cluster works.
+# Longer than one app needs: the first up pulls all images (monitoring is the biggest part).
+argocd_apps_retries: 90 # x 10 s = 15 min
+argocd_apps_delay: 10
 
 # Fallback login (off): only if PKCE without a client secret fails. Setting it adds the Secret argocd-oidc
 # and clientSecret to the OIDC config. The value is the Access app's client secret (Terraform state).

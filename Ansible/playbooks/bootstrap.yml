@@ -1,7 +1,8 @@
 ---
 # playbooks/bootstrap.yml
 # Runs in the "up" job Configure, through the tunnel. Extra vars: k3s_version and the argocd_* versions and
-# digests (versions.json), argocd_oidc_client_id and argocd_oidc_issuer (Terraform), argocd_admin_email (secret).
+# digests (versions.json), argocd_oidc_client_id, argocd_oidc_issuer and grafana_access_aud (Terraform),
+# argocd_admin_email (secret), access_team_name (variable).
 
 - name: Bootstrap the platform server
   hosts: all
@@ -10,4 +11,5 @@
   roles:
     - base
     - k3s
+    - platform_prereqs # namespaces, RBAC and Secrets the apps need before Argo CD deploys them
     - argocd
