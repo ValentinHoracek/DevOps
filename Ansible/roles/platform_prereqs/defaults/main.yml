@@ -116,20 +116,22 @@ platform_prereqs_kubelet_service: prometheus-kubelet
 platform_prereqs_grafana_deployment: grafana
 
 # Secrets the charts read (keys as the chart values expect them), kept up to date at every up. no_log everywhere.
+# Grafana has no built-in admin account (GitOps values), so there is no admin Secret.
 # restart: a Deployment in the same namespace to restart when the Secret changed (skipped while it does not exist).
 platform_prereqs_secrets:
   - name: grafana-auth
     namespace: monitoring
     component: grafana
     restart: "{{ platform_prereqs_grafana_deployment }}"
+    # Grafana reads these as files (/etc/secrets/grafana-auth/<key>, grafana.ini $__file{...}), not as env variables
     data:
       # Cloudflare puts the audience in a list; Grafana 13.4.1 matches the string form against it (tested 2027-01-01:
       # string and list both work; wrong aud, wrong issuer, other signing key -> 401)
-      GF_AUTH_JWT_EXPECT_CLAIMS: >-
+      expect_claims: >-
         {{ {'aud': grafana_access_aud, 'iss': 'https://' ~ access_team_name ~ '.cloudflareaccess.com'} | to_json }}
       # Owner -> Admin; anyone else gets no role, which role_attribute_strict refuses (403). Not "|| 'None'":
       # Grafana treats None as a valid role and logs that person in (tested 2027-01-01)
-      GF_AUTH_JWT_ROLE_ATTRIBUTE_PATH: "email == '{{ argocd_admin_email }}' && 'Admin'"
+      role_attribute_path: "email == '{{ argocd_admin_email }}' && 'Admin'"
   - name: alertmanager-config
     namespace: monitoring
     component: alertmanager

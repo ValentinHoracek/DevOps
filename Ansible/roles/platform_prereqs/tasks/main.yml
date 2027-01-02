@@ -91,37 +91,3 @@
   when: item.item.0.restart is defined
   register: platform_prereqs_restart
   changed_when: "'absent' not in platform_prereqs_restart.stdout"
-
-# Grafana's built-in admin: a random password made once on the server, never used (no login form); the chart
-# needs it (admin.existingSecret). Keys as the chart expects them.
-- name: Check for the Grafana admin Secret
-  ansible.builtin.command: >-
-    k3s kubectl -n monitoring get secret grafana-admin -o name
-  register: platform_prereqs_grafana_admin
-  changed_when: false
-  failed_when: false
-
-- name: Create the Grafana admin Secret
-  ansible.builtin.shell: |
-    set -o pipefail
-    password="$(head -c 24 /dev/urandom | base64 | tr -d '\n')"
-    k3s kubectl create -f - <<EOF
-    apiVersion: v1
-    kind: Secret
-    metadata:
-      name: grafana-admin
-      namespace: monitoring
-      labels:
-        app.kubernetes.io/managed-by: ansible
-        app.kubernetes.io/part-of: monitoring
-        app.kubernetes.io/component: grafana
-    type: Opaque
-    stringData:
-      admin-user: admin
-      admin-password: "$password"
-    EOF
-  args:
-    executable: /bin/bash
-  when: platform_prereqs_grafana_admin.rc != 0
-  changed_when: true
-  no_log: true
