@@ -72,7 +72,8 @@ spec:
 
     # Requests/limits from a measurement on k3s with the status page (2027-01-01): controller ~105 Mi, server ~45 Mi,
     # repo server ~35 Mi, Redis ~6 Mi. Limits leave room to grow (more apps, Helm builds) but stop one pod from
-    # taking the whole 2 GB server.
+    # taking the whole server. Controller with kube-prometheus-stack (2027-01-02): peak 717 Mi while syncing its CRDs
+    # (~4 MB of YAML), then 235-460 Mi; with 512 Mi it was OOM-killed in a loop.
     # Kubernetes API token for the pods that need the API (controller, server, ApplicationSet): mounted by us,
     # not automatically. Same files in the same place (in-cluster clients find them there), but really short-lived:
     # the automatic one asks for 3607 s and Kubernetes stretches exactly that to 1 year for old clients.
@@ -101,8 +102,8 @@ spec:
       metrics:
         enabled: true
       resources:
-        requests: {cpu: 50m, memory: 128Mi}
-        limits: {cpu: "1", memory: 512Mi}
+        requests: {cpu: 50m, memory: 256Mi}
+        limits: {cpu: "1", memory: 1Gi}
       # Off by default in the chart; restarts a controller that hangs (Checkov CKV_K8S_8)
       livenessProbe:
         enabled: true

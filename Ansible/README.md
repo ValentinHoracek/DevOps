@@ -36,10 +36,10 @@ Cloudflare Tunnel: the server has no open inbound port. Running it again changes
     in `kube-system`); kube-state-metrics reads no Secrets or ConfigMaps; Grafana reads ConfigMaps in `monitoring` only.
     List everything: `kubectl get clusterroles,roles,secrets -A -l app.kubernetes.io/managed-by=ansible`.
     **A chart update that needs a new rule** shows `forbidden` in that pod's log: add the rule to the list.
-  - **Secrets** in `monitoring`: `grafana-auth` (Grafana's Cloudflare JWT check: the Access app's audience, the
-    issuer, owner email -> Admin, nobody else gets in), `alertmanager-config` (no receivers yet), `grafana-admin`
-    (random, made once, unusable: no login form). Values reach kubectl on stdin, never on a command line or in a
-    file, and only when they changed; Grafana is restarted when `grafana-auth` changed.
+  - **Secrets** in `monitoring`: `grafana-auth` (Grafana's Cloudflare JWT check, read by Grafana as files: the
+    Access app's audience, the issuer, owner email -> Admin, nobody else gets in), `alertmanager-config` (no
+    receivers yet). Grafana has no built-in admin account, so no admin Secret. Values reach kubectl on stdin, never
+    on a command line or in a file, and only when they changed; Grafana is restarted when `grafana-auth` changed.
 - **Argo CD:** a `HelmChart` in `/var/lib/rancher/k3s/server/manifests/argocd.yaml` (k3s installs the chart by
   itself; file mode 0600, it contains the admin email). Chart, Argo CD and Redis images pinned by version and digest;
   Dex, notifications and ApplicationSets off; requests/limits for every pod (measured: Argo CD uses ~190 MiB).
